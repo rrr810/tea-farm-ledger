@@ -156,8 +156,8 @@ export async function withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Prom
       throw e;
     } finally { client.release(); }
   }
-  // PGlite/Turso: use BEGIN/COMMIT/ROLLBACK via same client
-  if (db.type === "pglite" || db.type === "turso") {
+  // PGlite: use BEGIN/COMMIT/ROLLBACK via same client
+  if (db.type === "pglite") {
     try {
       await db.query("BEGIN");
       const res = await fn(db);
@@ -167,6 +167,10 @@ export async function withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Prom
       try { await db.query("ROLLBACK"); } catch {}
       throw e;
     }
+  }
+  // Turso/libSQL: HTTP client does not support explicit BEGIN/COMMIT via execute - use autocommit
+  if (db.type === "turso") {
+    return fn(db);
   }
   return fn(db);
 }
