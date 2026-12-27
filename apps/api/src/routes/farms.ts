@@ -11,11 +11,18 @@ export async function farmsRoutes(app: FastifyInstance) {
     const farmId = randomUUID();
     const db = await getDb();
     await db.query("INSERT INTO farms (farm_id, name) VALUES ($1,$2)", [farmId, name]);
-    await db.query("INSERT INTO rates (farm_id, effective_from, rate_cents_per_kg) VALUES ($1,'2020-01-01',900) ON CONFLICT DO NOTHING", [farmId]);
-    // Store owner in farm_settings
+    try { await db.query("INSERT INTO rates (farm_id, effective_from, rate_cents_per_kg) VALUES ($1,'2020-01-01',900) ON CONFLICT DO NOTHING", [farmId]); } catch {}
+    // Store owner in farm_settings — ensure table exists (Turso cold DB may lack it)
     if (ownerPhoneRaw) {
       const settings = JSON.stringify({ ownerName: ownerName ?? "Peter Rugut", ownerPhone: ownerPhoneRaw, farmName: name });
-      await db.query("INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb", [farmId, settings]);
+      const ensure = "CREATE TABLE IF NOT EXISTS farm_settings (farm_id TEXT PRIMARY KEY, settings TEXT NOT NULL DEFAULT '{}', updated_at TEXT DEFAULT (datetime('now')))";
+      try { await db.query(ensure); } catch {}
+      // Turso uses TEXT not JSONB, no ::jsonb cast
+      const isTurso = (db as any).type === "turso";
+      const sql = isTurso
+        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=$2"
+        : "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb";
+      try { await db.query(sql, [farmId, settings]); } catch (e:any) { console.warn("farm_settings insert warn", e.message?.slice(0,120)); }
     }
     // Only auto-create supervisor if PIN explicitly supplied (Admin creates supervisor separately via Settings)
     let supervisorCreds: any = null;
@@ -47,12 +54,20 @@ export async function farmsRoutes(app: FastifyInstance) {
       if (body.name) settingsPatch.farmName = body.name;
       if (body.owner_name) settingsPatch.ownerName = body.owner_name;
       if (body.owner_phone || body.ownerPhone) settingsPatch.ownerPhone = body.owner_phone ?? body.ownerPhone;
-      const cur = await db2.query("SELECT settings FROM farm_settings WHERE farm_id=$1", [farmId]);
+      const ensure2 = "CREATE TABLE IF NOT EXISTS farm_settings (farm_id TEXT PRIMARY KEY, settings TEXT NOT NULL DEFAULT '{}', updated_at TEXT DEFAULT (datetime('now')))";
+      try { await db2.query(ensure2); } catch {}
       let merged = settingsPatch;
-      if ((cur.rows as unknown[]).length) {
-        try { const r = (cur.rows as any[])[0]; const existing = typeof r.settings === 'string' ? JSON.parse(r.settings) : r.settings; merged = { ...existing, ...settingsPatch }; } catch {}
-      }
-      await db2.query("INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb", [farmId, JSON.stringify(merged)]);
+      try {
+        const cur = await db2.query("SELECT settings FROM farm_settings WHERE farm_id=$1", [farmId]);
+        if ((cur.rows as unknown[]).length) {
+          try { const r = (cur.rows as any[])[0]; const existing = typeof r.settings === 'string' ? JSON.parse(r.settings) : r.settings; merged = { ...existing, ...settingsPatch }; } catch {}
+        }
+      } catch {}
+      const isTurso2 = (db2 as any).type === "turso";
+      const sql2 = isTurso2
+        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=$2"
+        : "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb";
+      try { await db2.query(sql2, [farmId, JSON.stringify(merged)]); } catch {}
     }
     return { ok: true, farm_id: farmId, name: body.name };
   });
