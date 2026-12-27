@@ -45,13 +45,15 @@ export function normalizeSupervisorUsername(value: unknown):
     return { ok: false, reason: "supervisor username is required" };
   }
   const username = value.trim().toLowerCase();
-  if (!/^[a-z][a-z0-9._-]{2,31}$/.test(username)) {
-    return {
-      ok: false,
-      reason:
-        "supervisor username must be 3–32 lowercase letters, numbers, dots, dashes, or underscores",
-    };
+  // Prop-firm style 6-digit ID (e.g. 847291) + classic usernames
+  if (/^\d{6}$/.test(username) || /^[a-z][a-z0-9._-]{2,31}$/.test(username)) {
+    return { ok: true, value: username };
   }
+  return {
+    ok: false,
+    reason:
+      "supervisor login must be 6-digit ID (e.g. 847291) or 3–32 lowercase letters/numbers/._-",
+  };
   return { ok: true, value: username };
 }
 

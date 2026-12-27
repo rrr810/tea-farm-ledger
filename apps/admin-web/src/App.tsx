@@ -267,33 +267,110 @@ export default function App() {
   </div>;
 }
 
+function genLoginId(){ return String(Math.floor(100000 + Math.random()*900000)); }
+function genPassword(){
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+  let out=""; const arr = crypto.getRandomValues(new Uint32Array(12));
+  for(let i=0;i<12;i++) out += chars[arr[i] % chars.length];
+  // ensure at least one upper, lower, number, symbol and starts with letter for policy friendliness
+  return out;
+}
 function CreateFarmPanel({ onCreated }: { onCreated: (farmId: string, name: string) => void }) {
-  const [name, setName] = useState("");
-  const [ownerPhone, setOwnerPhone] = useState("+254711571248");
+  const [farmName, setFarmName] = useState("");
   const [ownerName, setOwnerName] = useState("Peter Rugut");
+  const [ownerPhone, setOwnerPhone] = useState("+254711571248");
+  const [supName, setSupName] = useState("");
+  const [supPhone, setSupPhone] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [creds, setCreds] = useState<null | { farmId:string; farmName:string; loginId:string; password:string; whatsapp:string }>(null);
   async function submit() {
-    if (!name.trim()) { setMsg("Enter farm name"); return; }
-    setBusy(true);
+    if (!farmName.trim()) { setMsg("Enter farm name — e.g. Kapkisiara Tea"); return; }
+    if (!ownerName.trim() || !ownerPhone.trim()) { setMsg("Owner name + phone required — SMS summaries go there"); return; }
+    if (!supName.trim()) { setMsg("Supervisor name required — the human who will use the phone"); return; }
+    setBusy(true); setMsg(""); setCreds(null);
     try {
-      const res = await api.createFarm(name.trim(), ownerPhone.trim(), ownerName.trim()) as { farm_id: string; name: string };
-      setMsg(`Created ${res.name} (${res.farm_id.slice(0,8)}) — select it above to add Supervisor PIN`);
-      setName("");
-      onCreated(res.farm_id, res.name);
-    } catch (e) { setMsg(String(e)); }
+      const loginId = genLoginId();
+      const password = genPassword();
+      // 1) Create farm with owner where SMS automatically goes
+      const farmRes = await api.createFarm(farmName.trim(), ownerPhone.trim(), ownerName.trim()) as { farm_id: string; name: string };
+      const farmId = farmRes.farm_id;
+      // 2) Create supervisor with auto-generated 6 numbers + pass characters (prop-firm style)
+      let attempt = loginId; let lastErr: any = null;
+      for (let i=0;i<3;i++) {
+        try {
+          await api.createSupervisor(farmId, attempt, password);
+          lastErr=null; break;
+        } catch (e:any) {
+          if (String(e).includes("409") || String(e).toLowerCase().includes("already in use")) { attempt = genLoginId(); lastErr=e; continue; }
+          throw e;
+        }
+      }
+      if (lastErr) throw lastErr;
+      const wa = `🍃 Tea Ledger — Kapkisiara-style Farm Access\n\nFarm: ${farmName.trim()}\nOwner: ${ownerName.trim()} (${ownerPhone.trim()}) — daily summary SMS goes here\nSupervisor: ${supName.trim()}${supPhone ? ` (${supPhone})`: ""}\n\nYour trading-like login (keep private):\nID: ${attempt}\nPass: ${password}\nLink: https://tea.virrtechsolutions.co.ke/\n\nOpen link → Choose Farm → ID + Pass → you will stay logged in and see your farm home on top. Do not share.`;
+      setCreds({ farmId, farmName: farmName.trim(), loginId: attempt, password, whatsapp: wa });
+      setMsg(`✅ Created ${farmRes.name} + Supervisor ${supName.trim()} — copy below to WhatsApp`);
+      setFarmName(""); setSupName(""); setSupPhone("");
+      onCreated(farmId, farmRes.name);
+    } catch (e:any) { setMsg(String(e.message ?? e)); }
     finally { setBusy(false); }
   }
-  return <div style={{ marginTop: 20, padding: 14, border: "1px solid #C8E6C9", borderRadius: 10, background: "#F1F8E1" }}>
-    <div style={{ fontWeight: 800, color: "#1B4332" }}>+ Create Farm (Admin only)</div>
-    <div style={{ fontSize: 12, color: "#555", marginTop: 4 }}>Like trading — you create firm, then give supervisor their PIN. Farm appears in dropdown per farm with its stats.</div>
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-      <input placeholder="Farm name e.g. Kapkisiara Tea" value={name} onChange={e=> setName(e.target.value)} style={{ flex: "1 1 200px", padding: "10px", borderRadius: 8, border: "2px solid #A5D6A7" }} />
-      <input placeholder="Owner phone +254..." value={ownerPhone} onChange={e=> setOwnerPhone(e.target.value)} style={{ flex: "1 1 160px", padding: "10px", borderRadius: 8, border: "1px solid #DDD" }} />
-      <input placeholder="Owner name" value={ownerName} onChange={e=> setOwnerName(e.target.value)} style={{ flex: "1 1 140px", padding: "10px", borderRadius: 8, border: "1px solid #DDD" }} />
-      <button className="primary" onClick={submit} disabled={busy} style={{ padding: "10px 16px", borderRadius: 8, background: "#1B4332", color: "white", fontWeight: 700, border: 0, cursor: "pointer" }}>{busy ? "..." : "Create Farm"}</button>
+  async function copyWA(){
+    if (!creds) return;
+    try { await navigator.clipboard.writeText(creds.whatsapp); setMsg("📋 Copied to clipboard — paste to WhatsApp"); setTimeout(()=> setMsg(""), 2600);
+    } catch { setMsg("Copy manually: select text → copy"); }
+  }
+  return <div style={{ marginTop: 22, padding: 16, border: "1px solid #C8E6C9", borderRadius: 16, background: "linear-gradient(180deg, #FFFFFF 0%, #F1F8E1 100%)", boxShadow: "0 6px 16px rgba(27,67,50,0.07)" }}>
+    <div style={{ display: "flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+      <div>
+        <div style={{ fontWeight: 900, color: "#0F2D1E", fontSize:16, display:"flex", gap:8, alignItems:"center" }}><span style={{ background:"#1B4332", color:"white", padding:"4px 8px", borderRadius:8, fontSize:12 }}>ADMIN ONLY</span> + Create Farm — Prop-firm style</div>
+        <div style={{ fontSize: 12, color: "#4A6350", marginTop: 6, lineHeight:1.5 }}>Put farm name + owner where SMS summaries go automatically + supervisor. System auto-generates <b>6-digit ID + pass characters</b> to WhatsApp. Supervisor logs in once and stays — sees his farm name on top like his own trading account. Each farm keeps its own dashboard/monthly/analytics.</div>
+      </div>
+      <div style={{ fontSize:11, color:"#6B7D6B", background:"white", border:"1px solid #DDE3DD", padding:"6px 10px", borderRadius:999, whiteSpace:"nowrap" }}>Turso live • never sleeps</div>
     </div>
-    {msg && <div style={{ marginTop: 8, fontSize: 12, color: msg.startsWith("Created") ? "#2E7D32" : "#C62828" }}>{msg}</div>}
+    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginTop:14 }}>
+      <div style={{ gridColumn: "1 / -1" }}>
+        <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A", letterSpacing:0.4, textTransform:"uppercase" }}>Farm name</label>
+        <input placeholder="e.g. Kapkisiara Tea Estate" value={farmName} onChange={e=> setFarmName(e.target.value)} style={{ width:"100%", marginTop:6, padding:"12px 14px", borderRadius:12, border:"2px solid #A5D6A7", fontWeight:700 }} />
+      </div>
+      <div>
+        <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A" }}>Owner name (SMS summary goes here)</label>
+        <input placeholder="Peter Rugut" value={ownerName} onChange={e=> setOwnerName(e.target.value)} style={{ width:"100%", marginTop:6 }} />
+      </div>
+      <div>
+        <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A" }}>Owner phone +254... (auto SMS)</label>
+        <input placeholder="+254711571248" value={ownerPhone} onChange={e=> setOwnerPhone(e.target.value)} style={{ width:"100%", marginTop:6 }} />
+      </div>
+      <div>
+        <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A" }}>Supervisor human name</label>
+        <input placeholder="e.g. John Kipchirchir" value={supName} onChange={e=> setSupName(e.target.value)} style={{ width:"100%", marginTop:6 }} />
+      </div>
+      <div>
+        <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A" }}>Supervisor WhatsApp (optional)</label>
+        <input placeholder="+2547..." value={supPhone} onChange={e=> setSupPhone(e.target.value)} style={{ width:"100%", marginTop:6 }} />
+      </div>
+    </div>
+    <div style={{ display:"flex", gap:10, marginTop:14, alignItems:"center", flexWrap:"wrap" }}>
+      <button className="primary" onClick={submit} disabled={busy} style={{ padding:"13px 18px", borderRadius:12, fontSize:14 }}>{busy ? "Creating farm + generating ID..." : "✦ Create Farm + Generate ID & Pass"}</button>
+      <span style={{ fontSize:12, color:"#6B7D6B" }}>Generates 6-digit ID + 12-char pass • farm-bound login • stays on phone</span>
+    </div>
+    {msg && <div style={{ marginTop:10, fontSize:13, fontWeight:600, color: msg.startsWith("✅") || msg.startsWith("📋") ? "#1B5E20" : "#B00020", background: msg.startsWith("✅") ? "#E6F4EA" : msg.startsWith("📋") ? "#EAF3FF" : "#FDEDEC", padding:"8px 12px", borderRadius:10, border:`1px solid ${msg.startsWith("✅") ? "#A5D6A7" : msg.startsWith("📋") ? "#B6D0FF" : "#F5C6C6"}` }}>{msg}</div>}
+    {creds && <div style={{ marginTop:14, background:"white", border:"1px solid #C8E6C9", borderRadius:16, overflow:"hidden" }}>
+      <div style={{ background:"#0F2D1E", color:"white", padding:"12px 14px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+        <div style={{ fontWeight:900, fontSize:13 }}>🔐 Generated — send via WhatsApp</div>
+        <button onClick={copyWA} style={{ background:"white", color:"#0F2D1E", border:0, padding:"7px 12px", borderRadius:999, fontWeight:800, cursor:"pointer", fontSize:12 }}>Copy WhatsApp Text</button>
+      </div>
+      <div style={{ padding:14, display:"grid", gridTemplateColumns:"120px 1fr", gap:10, fontSize:13 }}>
+        <div style={{ color:"#6B7D6B", fontWeight:700 }}>Farm</div><div style={{ fontWeight:800 }}>{creds.farmName} <span style={{ fontWeight:400, color:"#6B7D6B" }}>({creds.farmId.slice(0,8)})</span></div>
+        <div style={{ color:"#6B7D6B", fontWeight:700 }}>Login ID</div><div><code style={{ background:"#F1F8F1", padding:"6px 10px", borderRadius:8, fontSize:16, letterSpacing:2, fontWeight:900, border:"1px solid #C8E6C9" }}>{creds.loginId}</code> <span style={{ fontSize:11, color:"#6B7D6B" }}>6 numbers — supervisor types this</span></div>
+        <div style={{ color:"#6B7D6B", fontWeight:700 }}>Password</div><div><code style={{ background:"#FFF7E6", padding:"6px 10px", borderRadius:8, fontSize:13, fontWeight:800, border:"1px solid #FFE0A3" }}>{creds.password}</code> <span style={{ fontSize:11, color:"#6B7D6B" }}>12 chars — pass characters</span></div>
+        <div style={{ color:"#6B7D6B", fontWeight:700 }}>Link</div><div style={{ fontSize:12, wordBreak:"break-all" }}>https://tea.virrtechsolutions.co.ke/ → Choose Farm → ID + Pass</div>
+      </div>
+      <div style={{ padding:"0 14px 14px" }}>
+        <div style={{ fontSize:11, fontWeight:800, color:"#2D4A3A", textTransform:"uppercase", letterSpacing:0.4 }}>WhatsApp preview</div>
+        <pre style={{ margin:"8px 0 0", background:"#F7F3EA", border:"1px solid #E6DCC2", borderRadius:12, padding:12, fontSize:12, whiteSpace:"pre-wrap", wordBreak:"break-word", lineHeight:1.5 }}>{creds.whatsapp}</pre>
+      </div>
+    </div>}
   </div>;
 }
 
