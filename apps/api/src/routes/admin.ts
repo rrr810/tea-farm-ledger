@@ -142,22 +142,23 @@ export async function adminRoutes(app: FastifyInstance) {
     const qs = req.query as { months?: string };
     const months = qs.months ? Math.min(Number(qs.months), 24) : 6;
     const db = await getDb();
+    try {
     // Aggregate pluck events by month (business_date truncated to YYYY-MM)
     const res = await db.query(
       `SELECT
-         to_char(business_date, 'YYYY-MM') as month,
-         COUNT(DISTINCT payload->>'worker_id') as active_workers,
-         SUM((payload->>'kg_units')::int) as total_kg_units,
+         substr(business_date,1,7) as month,
+         COUNT(DISTINCT json_extract(payload,'$.worker_id')) as active_workers,
+         SUM(CAST(json_extract(payload,'$.kg_units') as INTEGER)) as total_kg_units,
          COUNT(*) as entries
        FROM events
-       WHERE farm_id=$1 AND event_type='pluck.logged' AND (payload->>'present') != 'false'
+       WHERE farm_id=$1 AND event_type='pluck.logged' AND json_extract(payload,'$.present') != 'false'
        GROUP BY month ORDER BY month ASC`,
       [farmId],
     );
     const rows = res.rows as Array<{ month: string; active_workers: string; total_kg_units: string | null; entries: string }>;
     // Also payroll totals per month from payroll_lines (group by week_start month)
     const payRes = await db.query(
-      `SELECT to_char(week_start, 'YYYY-MM') as month, SUM(amount_cents) as total_cents, COUNT(*) as lines
+      `SELECT substr(week_start,1,7) as month, SUM(amount_cents) as total_cents, COUNT(*) as lines
        FROM payroll_lines WHERE farm_id=$1 GROUP BY month ORDER BY month ASC`,
       [farmId],
     );
@@ -172,6 +173,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }));
     // Fill empty months for rolling view: last `months` months including current
     return { monthly: combined.slice(-months), payroll_monthly: payRows };
+    } catch (e) { return { monthly: [], payroll_monthly: [] }; }
   });
 
   // GET /api/farms/:farmId/reports/active-idle?yearMonth=2026-11
@@ -242,15 +244,16 @@ export async function adminRoutes(app: FastifyInstance) {
     const quarterEnd = quarterEndDate.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
 
     const db = await getDb();
+    try {
     // Per-worker aggregates in quarter
     const res = await db.query(
       `SELECT
-         payload->>'worker_id' as wid,
+         json_extract(payload,'$.worker_id') as wid,
          COUNT(DISTINCT business_date) as days_attended,
-         SUM((payload->>'kg_units')::int) as kg_units,
+         SUM(CAST(json_extract(payload,'$.kg_units') as INTEGER)) as kg_units,
          COUNT(*) as entries
        FROM events
-       WHERE farm_id=$1 AND event_type='pluck.logged' AND (payload->>'present') != 'false'
+       WHERE farm_id=$1 AND event_type='pluck.logged' AND json_extract(payload,'$.present') != 'false'
          AND business_date >= $2 AND business_date <= $3
        GROUP BY wid`,
       [farmId, quarterStart, quarterEnd],
@@ -313,6 +316,7 @@ export async function adminRoutes(app: FastifyInstance) {
       note: "kg does not reflect leaf quality — ranking only",
       ranking: ranked,
     };
+    } catch (e) { return { quarter: `${year}-Q${q}`, ranking: [], error: String(e) }; }
   });
 
   // CSV import: canonical template
