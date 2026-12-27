@@ -297,7 +297,7 @@ export default function App() {
             {supervisorToken ? (
               <><span style={{ fontSize: 12, opacity: 0.95, background: "rgba(255,255,255,0.18)", padding: "6px 10px", borderRadius: 20, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{farmName || "Farm"} — {supervisorUser}</span><button onClick={logoutSupervisor} style={{ fontSize: 11, padding: "6px 10px", borderRadius: 20, border: "1px solid rgba(255,255,255,0.4)", background: "transparent", color: "white", cursor: "pointer" }}>Logout</button></>
             ) : (
-              <span style={{ fontSize: 11, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "6px 10px", borderRadius: 20 }}>Admin creates farm — you login</span>
+              <span style={{ fontSize: 11, opacity: 0.9, background: "rgba(255,255,255,0.14)", padding: "6px 10px", borderRadius: 20 }}>Farm login</span>
             )}
           </div>
         </div>
@@ -308,14 +308,14 @@ export default function App() {
           <div style={{ background: "linear-gradient(180deg, #FFFFFF 0%, #F7FAF3 100%)", borderRadius: 20, padding: 22, border: "1px solid #DDE8DD", boxShadow: "0 12px 32px rgba(15,45,30,0.08), 0 1px 3px rgba(0,0,0,0.04)", textAlign: "center", position:"relative", overflow:"hidden" }}>
             <div style={{ position:"absolute", inset:0, background:"radial-gradient(600px 200px at 50% -10%, rgba(45,106,79,0.08), transparent)", pointerEvents:"none" }} />
             <div style={{ position:"relative" }}>
-              <div style={{ width:52, height:52, borderRadius:16, background:"linear-gradient(135deg, #0F2D1E, #2D6A4F)", display:"grid", placeItems:"center", margin:"0 auto 10px", color:"white", fontSize:24, boxShadow:"0 6px 16px rgba(15,45,30,0.18)" }}>🍃</div>
-              <div style={{ fontWeight: 900, fontSize: 19, color: "#0F2D1E", letterSpacing:-0.2 }}>Tea Ledger — your farm home</div>
-              <div style={{ fontSize: 12, color: "#5A6B5A", marginTop: 4, lineHeight:1.5 }}>Prop-firm style • One-time login, stay forever.<br/>Admin sent you <b>6-digit ID + Pass</b> on WhatsApp — choose your farm and enter them. You&apos;ll see your farm on top like your own account.</div>
+              <div style={{ width:44, height:44, borderRadius:12, background:"linear-gradient(135deg, #0F2D1E, #2D6A4F)", display:"grid", placeItems:"center", margin:"0 auto 10px", color:"white", fontSize:22 }}>🍃</div>
+              <div style={{ fontWeight: 900, fontSize: 18, color: "#0F2D1E" }}>Log in to your farm</div>
+              <div style={{ fontSize: 12, color: "#6B7D6B", marginTop: 4 }}>Use ID + Pass from Admin WhatsApp</div>
               <div style={{ background:"white", border:"1px solid #E3E9E3", borderRadius:16, padding:14, marginTop:16, textAlign:"left" }}>
                 <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A", letterSpacing:0.4, textTransform:"uppercase" }}>Farm</label>
                 <select value={loginFarmId} onChange={e=> setLoginFarmId(e.target.value)} style={{ width: "100%", marginTop: 6, padding: "12px 14px", fontSize: 14, borderRadius: 12, border: "1.5px solid #C8E6C9", background: "white", fontWeight:700 }}>
                   <option value="">— Choose your farm —</option>
-                  {farmsList.map(f=> <option key={f.farm_id} value={f.farm_id}>{f.name}</option>)}
+                  {[...new Map(farmsList.filter(f=> f.name.toLowerCase() !== "default farm").map(f=>[f.name, f])).values()].map(f=> <option key={f.farm_id} value={f.farm_id}>{f.name} ({f.farm_id.slice(0,4)})</option>)}
                 </select>
                 <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginTop:12 }}>
                   <div>
@@ -328,9 +328,9 @@ export default function App() {
                   </div>
                 </div>
                 <button onClick={loginSupervisor} style={{ width: "100%", marginTop: 14, padding: "14px", borderRadius: 14, border: 0, background: "linear-gradient(180deg, #2D6A4F, #1B4332)", color: "white", fontWeight: 900, fontSize: 15, cursor: "pointer", boxShadow:"0 6px 16px rgba(27,67,50,0.22)" }}>✦ Login — stay on this phone</button>
-                <div style={{ fontSize: 11, color: "#8A9A8A", marginTop: 8, textAlign:"center" }}>Your farm name + ID will show on top after login. Stay logged in — like trading account.</div>
+
               </div>
-              <div style={{ fontSize: 11, color: "#5A6B5A", marginTop: 12, background: "#F1F8F1", padding: 10, borderRadius: 12, border:"1px solid #DDE8DD" }}>No <b>Create Farm</b> here — Admin creates it. You just login with ID + Pass sent on WhatsApp. SMS summaries go to owner automatically.</div>
+
             </div>
           </div>
           {msg && <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 12, fontSize: 13, fontWeight: 600, background: msgType === "error" ? "#FDEDEC" : msgType === "success" ? "#E6F4EA" : "#FFF8E1", color: msgType === "error" ? "#922B21" : msgType === "success" ? "#0F2D1E" : "#5D4037", border: `1px solid ${msgType === "error" ? "#F5C6C6" : msgType === "success" ? "#A5D6A7" : "#FFE0A3"}` }}>{msg}</div>}
