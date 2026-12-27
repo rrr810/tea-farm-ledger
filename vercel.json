@@ -1,0 +1,26 @@
+{
+  "buildCommand": "npm run vercel-build",
+  "outputDirectory": "apps/api/public",
+  "installCommand": "npm ci --include=dev || npm install --include=dev",
+  "framework": null,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "apps/api/dist/**, packages/**/dist/**, packages/database/migrations/**, packages/sms/**, packages/config/**, packages/core/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/admin", "destination": "/admin/index.html" },
+    { "source": "/admin/:path*", "destination": "/admin/:path*" },
+    { "source": "/api/:path*", "destination": "/api" },
+    { "source": "/health", "destination": "/api" },
+    { "source": "/intake", "destination": "/intake.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/cron/friday-estimate", "schedule": "0 14 * * 5" },
+    { "path": "/api/cron/saturday-reminder", "schedule": "30 11 * * 6" }
+  ],
+  "env": {
+    "REQUIRED_CRON_SECRET": "true"
+  }
+}

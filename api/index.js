@@ -50,18 +50,6 @@ async function initDbBackground() {
 }
 
 export default async function handler(req, res) {
-  // Vercel rewrite /api/:path* -> /api?path=admin/cleanup-duplicates etc. Restore original path for Fastify
-  try {
-    if (req.url && req.url.includes("?path=")) {
-      const u = new URL(req.url, "http://local");
-      const p = u.searchParams.get("path");
-      if (p) {
-        req.url = "/api/" + p + (u.search ? "&" + u.searchParams.toString().replace(/(^|&)path=[^&]*&?/, "") : "");
-        // clean double && etc: Fastify will parse again
-        req.url = req.url.replace(/\?&/, "?").replace(/\?$/, "");
-      }
-    }
-  } catch {}
   // 1. Bypass first — never let DB crash admin login
   if (handleAdminBypass(req, res)) return;
 

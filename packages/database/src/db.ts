@@ -44,15 +44,8 @@ export async function getDb(): Promise<DbClient> {
         let normalized = sql
           .replace(/::jsonb/g, "")
           .replace(/::text/g, "")
-          .replace(/\(payload->>'kg_units'\)::int/g, "CAST(json_extract(payload,'$.kg_units') AS INTEGER)")
-          .replace(/payload->>'kg_units'/g, "json_extract(payload,'$.kg_units')")
-          .replace(/payload->>'worker_id'/g, "json_extract(payload,'$.worker_id')")
-          .replace(/payload->>'present'/g, "json_extract(payload,'$.present')")
-          .replace(/payload->'([^']+)'/g, "json_extract(payload,'$.$1')")
           .replace(/->>/g, "->")
-          .replace(/to_char\(business_date,\s*'YYYY-MM'\)/g, "substr(business_date,1,7)")
-          .replace(/to_char\(week_start,\s*'YYYY-MM'\)/g, "substr(week_start,1,7)")
-          .replace(/::int/g, "")
+          .replace(/->/g, "->")
           .replace(/\bNOW\(\)/gi, "datetime('now')")
           .replace(/\bTRUE\b/gi, "1")
           .replace(/\bFALSE\b/gi, "0");

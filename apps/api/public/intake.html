@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Tea Ledger — Worker Intake (Village)</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,Arial}
+body{max-width:820px;margin:16px auto;padding:12px;background:#f7f7f2}
+h1{font-size:20px;margin:0 0 8px}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px;margin:10px 0}
+label{font-size:13px;color:#444}
+input,select,button,textarea{width:100%;padding:9px 10px;border:1px solid #ccc;border-radius:8px;font-size:15px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 42px;gap:8px;align-items:end}
+small{color:#666}
+.btn{background:#0a5c36;color:#fff;border:none;cursor:pointer}
+.btn:disabled{opacity:.5}
+.warn{background:#fff3cd;border:1px solid #ffe69c;padding:8px;border-radius:8px;font-size:13px}
+.success{background:#d1e7dd;border:1px solid #badbcc;padding:8px;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border:1px solid #ddd;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<h1>🍃 Tea Farm Ledger — Village Worker Intake</h1>
+<p><small>For supervisor use tomorrow. Tea picking starts tomorrow — fill names + phone numbers, then submit. Works offline-first (queues if no signal), syncs to <code>/api/farms/:farmId/workers</code>. No demo workers — this farm is real village.</small></p>
+
+<div class="card warn">
+  <b>E2E check:</b> <span id="health">checking /api/health…</span><br/>
+  <small>Farm ID is auto-loaded from <code>/api/farms</code> or paste below. Default rate 9 KES/kg from 2020-01-01. Supervisor must tick consent per Kenya DPA.</small>
+</div>
+
+<div class="card">
+  <label>Farm ID (auto)</label>
+  <input id="farmId" placeholder="will auto-fill or paste farm_id"/>
+  <div class="row" style="margin-top:8px">
+    <div><label>Farm name (for new farm)</label><input id="farmName" placeholder="e.g. Chepkosgei Village Farm"/></div>
+    <div><label>&nbsp;</label><button class="btn" id="btnCreateFarm">Create farm if none</button></div>
+  </div>
+  <small id="farmMsg"></small>
+  <div style="margin-top:8px"><button class="btn" id="btnLoadWorkers">Load existing workers (check not demo)</button> <span id="workerCount"></span></div>
+  <table id="existingTbl" style="margin-top:8px;display:none"><thead><tr><th>Name</th><th>Phone</th><th>Status</th></tr></thead><tbody></tbody></table>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">Add workers — bulk</h3>
+  <p><small>Enter each worker: <b>Full name</b> + <b>Kenyan phone</b> (07.., 01.., +254.., 254.. all normalized to +254). One per row. Consent tick required.</small></p>
+  <div id="rows"></div>
+  <button id="btnAddRow" style="margin-top:8px">+ Add row (up to 30)</button>
+  <label style="margin-top:8px;display:flex;flex-direction:column;gap:4px"><span>Paste bulk (CSV: name,phone — e.g. <code>John Chebet,0722000111</code>)</span><textarea id="bulk" rows="4" placeholder="Kiprotich A,0722000101
+Chebet B,0712000102"></textarea></label>
+  <button id="btnBulk" style="margin-top:6px">Parse bulk → rows</button>
+  <label style="margin-top:10px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="consent" style="width:18px;height:18px"/> <span>I, supervisor, confirm each worker consented to store phone for payroll SMS (DP Act 2019)</span></label>
+  <label>Consent author</label><input id="consentAuthor" value="supervisor" placeholder="supervisor name"/>
+  <button class="btn" id="btnSubmit" style="margin-top:10px">Submit all to farm (creates employment from today)</button>
+  <div id="submitLog" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <h3>Danger: remove demo/test workers</h3>
+  <p><small>Demo farm <code>00000000-0000-4000-a000-000000000099</code> + 15 Kiptoo/Chebet/etc are NOT village. Click to remove demo farm from this DB (only demo, keeps your real farm).</small></p>
+  <button class="btn" id="btnRemoveDemo" style="background:#a11">Remove demo farm & its workers</button>
+  <small id="demoMsg"></small>
+  <p><small>End-to-end test after intake: 1) Supervisor PWA <code>/</code> add daily kg for one worker → Done for day → 2) Admin <code>/admin</code> login → Workers shows new names → Payroll weekly sheet.</small></p>
+</div>
+
+<script>
+const $ = id=>document.getElementById(id);
+let farmId = localStorage.getItem('farm_id')||'';
+if(farmId) $('farmId').value = farmId;
+
+fetch('/api/health').then(r=>r.json()).then(j=>{$('health').innerHTML=`<b style="color:green">ok db:${j.db} type:${j.type} demo:${j.demo}</b> — ${j.tz||''}`}).catch(e=>{$('health').innerHTML=`<span style="color:red">error ${e}</span>`});
+fetch('/api/farms').then(r=>r.json()).then(j=>{
+  const farms=j.farms||j||[];
+  if(farms.length===1){ $('farmId').value=farms[0].farm_id; farmId=farms[0].farm_id; localStorage.setItem('farm_id',farmId); $('farmMsg').textContent='1 farm: '+farms[0].name+' ('+farms[0].farm_id+')'; }
+  else if(farms.length>1){ $('farmMsg').textContent=farms.length+' farms — pick one ID from list: '+farms.map(f=>f.name+': '+f.farm_id).join(' | ') }
+  else $('farmMsg').textContent='No farms yet — create one above';
+}).catch(()=>{});
+
+$('btnCreateFarm').onclick=async()=>{
+  const name=$('farmName').value.trim(); if(!name) return alert('name required');
+  const r=await fetch('/api/farms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})}); const j=await r.json();
+  if(j.farm_id){ $('farmId').value=j.farm_id; localStorage.setItem('farm_id',j.farm_id); $('farmMsg').textContent='Created '+name+' '+j.farm_id; }
+  else alert(JSON.stringify(j));
+};
+$('btnLoadWorkers').onclick=async()=>{
+  const fid=$('farmId').value.trim(); if(!fid) return alert('farmId needed');
+  const r=await fetch(`/api/farms/${fid}/workers`); const j=await r.json();
+  const rows=j.workers||[]; $('workerCount').textContent= rows.length+' workers';
+  const tbody=document.querySelector('#existingTbl tbody'); tbody.innerHTML='';
+  rows.forEach(w=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${w.full_name}</td><td>${w.phone_e164||''}</td><td>${w.status}${w.full_name.match(/Kiptoo|Chebet|Kiprono|Jepkemoi|Demo/) ? ' (demo?)':''}</td>`; tbody.appendChild(tr); });
+  document.getElementById('existingTbl').style.display='';
+  if(rows.some(w=>w.full_name.includes('Kiptoo')||w.farm_id==='00000000-0000-4000-a000-000000000099')) $('workerCount').textContent+=' — demo detected, remove below';
+};
+
+function addRow(name='',phone=''){
+  const wrap=document.createElement('div'); wrap.className='row3';
+  wrap.innerHTML=`<div><label>Name</label><input placeholder="Full name"/></div><div><label>Phone (KE)</label><input placeholder="07.. / +254.."/></div><div><button style="background:#eee;border:1px solid #ccc;border-radius:8px;padding:8px">✕</button></div>`;
+  const inputs=wrap.querySelectorAll('input'); inputs[0].value=name; inputs[1].value=phone;
+  wrap.querySelector('button').onclick=()=>wrap.remove();
+  $('rows').appendChild(wrap);
+}
+for(let i=0;i<3;i++) addRow();
+$('btnAddRow').onclick=()=>{ if(document.querySelectorAll('#rows .row3').length>=30) return alert('max 30'); addRow(); };
+$('btnBulk').onclick=()=>{
+  const txt=$('bulk').value.trim(); if(!txt) return;
+  txt.split(/\r?\n/).forEach(l=>{
+    const [n,p]=l.split(',').map(s=>s?.trim()); if(n&&p) addRow(n,p);
+  });
+  $('bulk').value='';
+};
+
+$('btnSubmit').onclick=async()=>{
+  const fid=$('farmId').value.trim(); if(!fid) return alert('farmId required');
+  if(!$('consent').checked) return alert('Consent required');
+  const consentAuthor=$('consentAuthor').value.trim()||'supervisor';
+  const rows=[...document.querySelectorAll('#rows .row3')].map(div=>{
+    const ins=div.querySelectorAll('input'); return {full_name:ins[0].value.trim(), phone:ins[1].value.trim()};
+  }).filter(r=>r.full_name&&r.phone);
+  if(!rows.length) return alert('add at least 1 worker');
+  $('submitLog').innerHTML='Submitting '+rows.length+'…';
+  let ok=0, errs=[];
+  for(const w of rows){
+    const r=await fetch(`/api/farms/${fid}/workers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:w.full_name, phone:w.phone, consent:true, consent_author:consentAuthor})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok&&j.worker_id){ ok++; } else { errs.push(w.full_name+': '+(j.error||r.status)); }
+  }
+  $('submitLog').innerHTML=`<div class="${errs.length?'warn':'success'}">Done: ${ok} created, ${errs.length} errors<br/>${errs.join('<br/>')}</div><small>Employment starts today ${new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'})} inclusive. Check PWA /admin.</small>`;
+  $('btnLoadWorkers').click();
+};
+
+$('btnRemoveDemo').onclick=async()=>{
+  if(!confirm('Remove demo farm 00000000-0000-4000-a000-000000000099 + its 15 workers/events? Real farms kept.')) return;
+  let r=await fetch('/api/farms/00000000-0000-4000-a000-000000000099/cleanup-demo',{method:'POST'});
+  let j=await r.json().catch(()=>({}));
+  if(!r.ok){
+    $('demoMsg').textContent='Auto-cleanup endpoint not yet deployed — will add on next push. For now: in Admin → farm select demo farm → delete workers manually or I will run SQL cleanup on deploy. Error: '+(j.error||r.status);
+    return;
+  }
+  $('demoMsg').textContent='Removed: '+JSON.stringify(j);
+};
+
+</script>
+</body>
+</html>
