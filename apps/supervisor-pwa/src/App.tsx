@@ -11,20 +11,15 @@ function getDeviceId() {
   return id;
 }
 function nextDateEAT(d: string) {
-  // d is YYYY-MM-DD, add 1 day in EAT calendar (just ISO date math, no TZ shift needed)
   const date = new Date(d + "T12:00:00");
   date.setDate(date.getDate() + 1);
   return date.toISOString().slice(0, 10);
 }
 function isSaturdayEAT(d: string) {
   const date = new Date(d + "T12:00:00");
-  // Get day of week in Africa/Nairobi
   const day = new Date(date.toLocaleString("en-US", { timeZone: "Africa/Nairobi" })).getDay();
-  // Actually simpler: getUTCDay of 12:00 UTC corresponds to ~15:00 EAT same date
-  // Use Intl for correct
   const nairobiDay = new Date().toLocaleDateString("en-US", { timeZone: "Africa/Nairobi", weekday: "short" });
-  // Fallback: compute from d directly as EAT date
-  const dow = new Date(d + "T09:00:00Z").getUTCDay(); // 09Z = 12 EAT
+  const dow = new Date(d + "T09:00:00Z").getUTCDay();
   return dow === 6;
 }
 
@@ -40,10 +35,6 @@ export default function App() {
   const [loginFarmId, setLoginFarmId] = useState("");
   const [loginPin, setLoginPin] = useState("");
   const [farmsList, setFarmsList] = useState<Array<{farm_id:string,name:string}>>([]);
-  const [showCreateFarm, setShowCreateFarm] = useState(false);
-  const [newFarmName, setNewFarmName] = useState("");
-  const [newOwnerPhone, setNewOwnerPhone] = useState("+254711571248");
-  const [newSupervisorPin, setNewSupervisorPin] = useState("");
   const [workers, setWorkers] = useState<LocalWorker[]>([]);
   const [selectedDate, setSelectedDate] = useState(todayEAT());
   const [noPlucking, setNoPlucking] = useState(false);
@@ -62,7 +53,6 @@ export default function App() {
   const [fireDate, setFireDate] = useState(todayEAT());
   const [fireReason, setFireReason] = useState("");
 
-  // Auto-sync debounce ref
   const autoSyncTimer = useRef<number | null>(null);
 
   function setToast(text: string, type: "info" | "error" | "success" = "info") {
@@ -75,7 +65,6 @@ export default function App() {
     const onF = () => setOnline(false);
     window.addEventListener("online", onO);
     window.addEventListener("offline", onF);
-    // Restore last done date check
     const doneKey = `done:${selectedDate}:${farmId}`;
     setDayDone(!!localStorage.getItem(doneKey));
     const id = setInterval(async () => {
@@ -89,15 +78,11 @@ export default function App() {
   }, [selectedDate, farmId]);
   useEffect(()=>{ fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{}); },[]);
 
-  // Auto-sync: when online and pending and not syncing, and last action was Done (not half-day), sync in background
   useEffect(() => {
     if (!online || pending === 0 || syncing) return;
-    // Only auto-sync if the oldest pending is from a completed day (day.confirmed or pluck with day done)
-    // Simple: if we have dayDone or pending has day.confirmed, auto-sync
-    // Check outbox for day.confirmed or pluck.logged that belongs to a done day
     db.outbox.toArray().then(items => {
       const hasDone = items.some(i => i.type === "day.confirmed" || i.type === "day.plucking_set" || i.type === "week.submitted");
-      if (!hasDone) return; // don't send half-day kg alone — wait for Done
+      if (!hasDone) return;
       if (autoSyncTimer.current) window.clearTimeout(autoSyncTimer.current);
       autoSyncTimer.current = window.setTimeout(() => { syncNow(true); }, 1200);
     });
@@ -115,28 +100,7 @@ export default function App() {
       } catch { }
     }
   }
-  async function createFarm() {
-    if (!online) { setToast("Connect to internet to create farm", "error"); return; }
-    try {
-      const name = (newFarmName.trim() || farmName.trim() || "Tea Farm");
-      const ownerPhone = newOwnerPhone.trim() || "+254711571248";
-      const pin = newSupervisorPin.trim() || Math.floor(1000+Math.random()*9000).toString();
-      const res = await fetch("/api/farms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, owner_phone: ownerPhone, supervisor_pin: pin }) });
-      if (!res.ok) throw new Error(await res.text());
-      const data = await res.json() as { farm_id: string; supervisor?: {username:string; pin:string} };
-      saveFarmId(data.farm_id);
-      localStorage.setItem("farm_name", name);
-      setFarmName(name);
-      setShowCreateFarm(false);
-      setToast(`Farm "${name}" created — Owner SMS ${ownerPhone} — also in Admin. Create supervisor in Admin → Settings for phone login.`, "success");
-      // auto-login with new farm PIN
-      if (data.supervisor) {
-        localStorage.setItem("supervisor_user", data.supervisor.username);
-        setSupervisorUser(data.supervisor.username);
-      }
-      fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{});
-    } catch (e) { setToast(`Failed: ${String(e)}`, "error"); }
-  }
+
   async function loginSupervisor() {
     if (!loginFarmId) { setToast("Pick your farm", "error"); return; }
     if (!loginPin || loginPin.length < 4) { setToast("Enter 4-digit PIN", "error"); return; }
@@ -147,15 +111,17 @@ export default function App() {
       localStorage.setItem("supervisor_token", data.token);
       localStorage.setItem("supervisor_user", data.username);
       localStorage.setItem("farm_id", data.farm_id);
-      localStorage.setItem("farm_name", farmsList.find(f=>f.farm_id===data.farm_id)?.name ?? farmName);
+      const matched = farmsList.find(f=>f.farm_id===data.farm_id);
+      const resolvedName = matched?.name ?? farmName ?? data.farm_id.slice(0,8);
+      localStorage.setItem("farm_name", resolvedName);
       setSupervisorToken(data.token);
       setSupervisorUser(data.username);
       saveFarmId(data.farm_id);
-      setFarmName(farmsList.find(f=>f.farm_id===data.farm_id)?.name ?? data.farm_id);
-      setToast(`Karibu ${data.username}! — ${farmsList.find(f=>f.farm_id===data.farm_id)?.name ?? ""}`, "success");
+      setFarmName(resolvedName);
+      setToast(`Karibu ${data.username}! — ${resolvedName}`, "success");
     } catch (e:any) { setToast(`Login failed: ${e.message}`, "error"); }
   }
-  function logoutSupervisor(){ localStorage.removeItem("supervisor_token"); localStorage.removeItem("supervisor_user"); setSupervisorToken(""); }
+  function logoutSupervisor(){ localStorage.removeItem("supervisor_token"); localStorage.removeItem("supervisor_user"); setSupervisorToken(""); setToast("Logged out — ask Admin for PIN to log back in", "info"); }
 
 
   async function registerWorker() {
@@ -163,7 +129,7 @@ export default function App() {
     if (!norm.ok) { setToast(`Phone invalid: ${norm.reason} — use 07... or +254...`, "error"); return; }
     if (!fullName.trim()) { setToast("Enter worker name", "error"); return; }
     if (!consent) { setToast("Tick consent — worker agreed to SMS", "error"); return; }
-    if (!farmId) { setToast("Create or enter Farm ID first (top bar)", "error"); return; }
+    if (!farmId) { setToast("Login first — farm not set", "error"); return; }
     const dup = workers.find(w => w.phone_e164 === norm.e164 && w.status === "active");
     if (dup) { setToast(`${dup.full_name} already uses ${norm.e164} — end that worker first`, "error"); return; }
     const worker_id = crypto.randomUUID();
@@ -210,7 +176,6 @@ export default function App() {
 
   const activeWorkers = workers.filter(w => w.status === "active");
 
-  // Local-only kg (no outbox until Done) — this prevents 17 to sync half-day issue
   async function setKgForWorker(worker: LocalWorker, kgStr: string) {
     const kg = Number(kgStr);
     if (kgStr === "") {
@@ -224,7 +189,6 @@ export default function App() {
     const id = `${selectedDate}-${worker.worker_id}`;
     const entry: DailyEntryLocal = { id, date: selectedDate, worker_id: worker.worker_id, worker_name: worker.full_name, kgUnits, present: true, isPluckingDay: !noPlucking };
     await db.daily.put(entry);
-    // Do NOT queue to outbox here — only on Done for the day
   }
   async function setAbsent(worker: LocalWorker, absent: boolean) {
     if (absent) {
@@ -246,7 +210,6 @@ export default function App() {
       setDayDone(true);
       setToast(`Day closed — Owner SMS: “No plucking ${selectedDate}: ${noPluckReason}” — auto-syncing…`, "success");
       if (online) setTimeout(() => syncNow(false), 600);
-      // Auto-roll to next day after 1.2s
       setTimeout(() => {
         const next = nextDateEAT(selectedDate);
         setSelectedDate(next); setNoPlucking(false); setNoPluckReason(""); setDayDone(false);
@@ -257,7 +220,6 @@ export default function App() {
     const present = daily.filter(d => d.present);
     if (present.length === 0) { setToast("Enter at least one worker’s kg before Done", "error"); return; }
     const device_id = getDeviceId();
-    // Queue all plucks + absents + NP as batch (only now, not on each keystroke)
     for (const d of daily) {
       if (d.present) {
         const ev = { event_id: crypto.randomUUID(), farm_id: farmId, device_id, author: "supervisor", event_type: "pluck.logged", payload: { worker_id: d.worker_id, kg_units: d.kgUnits, present: true }, business_date: selectedDate, client_timestamp: new Date().toISOString() };
@@ -275,7 +237,6 @@ export default function App() {
     setDayDone(true);
     setToast(`✓ Done — ${totalKgUnits / 10}kg, ${pickerCount} pickers queued. Auto-syncing…`, "success");
     if (online) setTimeout(() => syncNow(false), 700);
-    // Auto-roll to next day
     setTimeout(() => {
       const next = nextDateEAT(selectedDate);
       setSelectedDate(next); setDayDone(false);
@@ -309,8 +270,6 @@ export default function App() {
     } catch (e) {
       const txt = String(e);
       if (txt.includes("uuid") || txt.includes("internal_error")) {
-        // Clear bad outbox items (old buggy device_id "")
-        // Keep only valid ones: remove items with empty device_id
         const bad = all.filter(o => !o.payload?.device_id);
         for (const b of bad) await db.outbox.delete(b.event_id);
         if (bad.length) { setToast(`Cleared ${bad.length} bad pending — retry Sync`, "info"); setSyncing(false); return; }
@@ -330,49 +289,37 @@ export default function App() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", maxWidth: 720, margin: "0 auto", width: "100%" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ width: 36, height: 36, borderRadius: 10, background: "white", color: "#1B4332", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 16 }}>T</div>
-            <div><div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1 }}>Tea Ledger</div><div style={{ fontSize: 11, opacity: 0.85 }}>{farmName || "Supervisor"} · {online ? "● Online" : "○ Offline"}{dayDone ? " · ✓ Done" : ""}</div></div>
+            <div><div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1 }}>Tea Ledger</div><div style={{ fontSize: 11, opacity: 0.85 }}>{supervisorToken ? `${farmName || "Farm"} · ${supervisorUser}` : farmName ? farmName : "Supervisor App"} · {online ? "● Online" : "○ Offline"}{dayDone ? " · ✓ Done" : ""}</div></div>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {supervisorToken ? (
-              <><span style={{ fontSize: 12, opacity: 0.95, background: "rgba(255,255,255,0.18)", padding: "6px 10px", borderRadius: 20 }}>{farmName || "Farm"} — {supervisorUser}</span><button onClick={logoutSupervisor} style={{ fontSize: 11, padding: "6px 10px", borderRadius: 20, border: "1px solid rgba(255,255,255,0.4)", background: "transparent", color: "white", cursor: "pointer" }}>Logout</button></>
+              <><span style={{ fontSize: 12, opacity: 0.95, background: "rgba(255,255,255,0.18)", padding: "6px 10px", borderRadius: 20, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{farmName || "Farm"} — {supervisorUser}</span><button onClick={logoutSupervisor} style={{ fontSize: 11, padding: "6px 10px", borderRadius: 20, border: "1px solid rgba(255,255,255,0.4)", background: "transparent", color: "white", cursor: "pointer" }}>Logout</button></>
             ) : (
-              <button onClick={()=> setShowCreateFarm(v=>!v)} data-testid="new-farm" style={{ fontSize: 12, padding: "8px 14px", borderRadius: 20, border: 0, background: "white", color: "#1B4332", fontWeight: 700, cursor: "pointer" }}>+ New Farm</button>
+              <span style={{ fontSize: 11, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "6px 10px", borderRadius: 20 }}>Admin creates farm — you login</span>
             )}
           </div>
         </div>
       </header>
 
-      {showCreateFarm && (
-        <div style={{ maxWidth: 720, margin: "0 auto", padding: "12px 16px" }}>
-          <div style={{ background: "white", borderRadius: 16, padding: 16, border: "1px solid #E8E8E0", boxShadow: "0 4px 12px rgba(0,0,0,0.08)" }}>
-            <div style={{ fontWeight: 800, fontSize: 16, color: "#1B4332" }}>New Farm — Create Farm</div>
-            <div style={{ fontSize: 12, color: "#6B7D6B", marginTop: 4 }}>Farm name + owner phone for SMS</div>
-            <input value={newFarmName} onChange={e=> setNewFarmName(e.target.value)} placeholder="Farm name — e.g. Kapkisiara Tea" style={{ width: "100%", marginTop: 12, padding: "12px 14px", fontSize: 15, borderRadius: 10, border: "2px solid #C8E6C9", boxSizing: "border-box" }} />
-            <input value={newOwnerPhone} onChange={e=> setNewOwnerPhone(e.target.value)} placeholder="Owner SMS +254711571248 (Peter Rugut)" style={{ width: "100%", marginTop: 8, padding: "12px 14px", fontSize: 15, borderRadius: 10, border: "2px solid #E8E8E0", boxSizing: "border-box" }} />
-            <input value={newSupervisorPin} onChange={e=> setNewSupervisorPin(e.target.value)} placeholder="Supervisor PIN (4 digits) — e.g. 8429" inputMode="numeric" style={{ width: "100%", marginTop: 8, padding: "12px 14px", fontSize: 15, borderRadius: 10, border: "2px solid #FFF3E0", boxSizing: "border-box" }} />
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button onClick={createFarm} style={{ flex: 1, padding: "12px", borderRadius: 10, border: 0, background: "#1B4332", color: "white", fontWeight: 800, fontSize: 15, cursor: "pointer" }}>✓ Create Farm</button>
-              <button onClick={()=> setShowCreateFarm(false)} style={{ padding: "12px 16px", borderRadius: 10, border: "1px solid #E0E0E0", background: "white", cursor: "pointer" }}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-      {!supervisorToken && (
+      {!supervisorToken ? (
         <div style={{ maxWidth: 720, margin: "0 auto", padding: "16px" }}>
           <div style={{ background: "white", borderRadius: 16, padding: 20, border: "1px solid #E8E8E0", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", textAlign: "center" }}>
             <div style={{ fontSize: 28, marginBottom: 8 }}>🍃</div>
             <div style={{ fontWeight: 800, fontSize: 18, color: "#1B4332" }}>Tea Ledger — Supervisor Login</div>
-            <div style={{ fontSize: 12, color: "#6B7D6B", marginTop: 4 }}>Login with farm + PIN — do not share app</div>
+            <div style={{ fontSize: 12, color: "#6B7D6B", marginTop: 4 }}>One-time login — stay on your farm. Admin gave you PIN like trading assigned.</div>
             <select value={loginFarmId} onChange={e=> setLoginFarmId(e.target.value)} style={{ width: "100%", marginTop: 16, padding: "12px 14px", fontSize: 15, borderRadius: 10, border: "2px solid #C8E6C9", background: "white" }}>
               <option value="">— Choose Farm —</option>
               {farmsList.map(f=> <option key={f.farm_id} value={f.farm_id}>{f.name}</option>)}
             </select>
             <input value={loginPin} onChange={e=> setLoginPin(e.target.value)} placeholder="PIN — e.g. 8429" inputMode="numeric" type="password" style={{ width: "100%", marginTop: 10, padding: "12px 14px", fontSize: 20, letterSpacing: 8, textAlign: "center", borderRadius: 10, border: "2px solid #E0E0E0", boxSizing: "border-box" }} />
-            <button onClick={loginSupervisor} style={{ width: "100%", marginTop: 12, padding: "14px", borderRadius: 12, border: 0, background: "#1B4332", color: "white", fontWeight: 800, fontSize: 16, cursor: "pointer" }}>Login</button>
-            <div style={{ fontSize: 11, color: "#8A9A8A", marginTop: 8 }}>Admin created your PIN — ask Admin if you forgot</div>
+            <button onClick={loginSupervisor} style={{ width: "100%", marginTop: 12, padding: "14px", borderRadius: 12, border: 0, background: "#1B4332", color: "white", fontWeight: 800, fontSize: 16, cursor: "pointer" }}>Login — stay on this phone</button>
+            <div style={{ fontSize: 11, color: "#8A9A8A", marginTop: 8 }}>Your farm name + your name will show on top after login. Ask Admin if you forgot PIN.</div>
+            <div style={{ fontSize: 11, color: "#6B7D6B", marginTop: 12, background: "#F1F8F1", padding: 8, borderRadius: 8 }}>No <b>Create Farm</b> here — Admin creates farm in Admin dashboard. You just login with trading-like credentials.</div>
           </div>
+          {msg && <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 10, fontSize: 13, fontWeight: 500, background: msgType === "error" ? "#FDEDEC" : msgType === "success" ? "#E8F5E9" : "#FFF8E1", color: msgType === "error" ? "#922B21" : msgType === "success" ? "#1B4D3E" : "#5D4037", border: `1px solid ${msgType === "error" ? "#F5B7B1" : msgType === "success" ? "#A9DFBF" : "#FFE0B2"}` }}>{msg}</div>}
         </div>
-      )}
+      ) : (
+        <>
       <div style={{ maxWidth: 720, margin: "0 auto", padding: "10px 16px 0" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "#5A6B5A", background: "white", border: "1px solid #E3E8DD", borderRadius: 10, padding: "8px 12px" }}>
           <span>{pending > 0 ? <><span style={{ color: "#C67C00", fontWeight: 700 }}>● {pending} to sync</span><span style={{ marginLeft: 8, opacity: 0.7 }}>pending upload</span></> : <span style={{ color: "#2D6A4F", fontWeight: 600 }}>✓ Up to date</span>}{lastSynced ? <span style={{ marginLeft: 10, opacity: 0.5 }}>· {new Date(lastSynced).toLocaleTimeString()}</span> : ""}{syncing ? " · syncing…" : ""}</span>
@@ -429,7 +376,7 @@ export default function App() {
               <div style={{ width: 44, height: 44, borderRadius: 12, background: entry ? "#2D6A4F" : "#EFF6EC", color: entry ? "white" : "#2D6A4F", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 14, flexShrink: 0 }}>{initials}</div>
               <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.full_name}</div><div style={{ fontSize: 11, color: "#7A8A7A" }}>{w.phone_e164} · {entry ? `${kgDisplay} kg` : isAbsent ? "Absent" : dayDone ? "Closed" : "tap to enter"}</div></div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
-                <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: isAbsent ? "#C62828" : "#8A8A8A", cursor: dayDone ? "default" : "pointer", background: isAbsent ? "#FDEDEC" : "#F5F5F0", padding: "6px 8px", borderRadius: 8, border: `1px solid ${isAbsent ? "#F5B7B1" : "#E0E0E0"}`, opacity: dayDone ? 0.6 : 1 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: isAbsent ? "#C62828" : "#8A8A8A", cursor: dayDone ? "default" : "pointer", background: isAbsent ? "#FDEDEC" : "#F5F5F0", padding: "6px 8px", borderRadius: 8, border: `1px solid ${isAbsent ? "#F5B7B1" :  "#E0E0E0"}`, opacity: dayDone ? 0.6 : 1 }}>
                   <input type="checkbox" checked={isAbsent} onChange={e => setAbsent(w, e.target.checked)} disabled={dayDone} style={{ width: 14, height: 14 }} /> Absent
                 </label>
                 <input id={inputId} data-testid={`kg-${w.worker_id}`} inputMode="decimal" type="text" placeholder="kg" value={kgDisplay} onChange={e => setKgForWorker(w, e.target.value)} disabled={isAbsent || dayDone} style={{ width: 84, padding: "12px 10px", fontSize: 18, fontWeight: 800, textAlign: "center", border: `2px solid ${entry ? "#2D6A4F" : "#B7CBBF"}`, borderRadius: 12, background: isAbsent || dayDone ? "#F5F5F0" : entry ? "#F0F7F0" : "#FFFDE7", color: "#1B4332", outline: "none" }} />
@@ -499,6 +446,8 @@ export default function App() {
         </div>
         <div style={{ textAlign: "center", marginTop: 16, paddingBottom: 20 }}><button onClick={() => { if (confirm("Clear local data?")) { localStorage.clear(); indexedDB.deleteDatabase("tea-farm-ledger"); location.reload(); } }} style={{ fontSize: 12, color: "#8A8A8A", background: "none", border: 0, textDecoration: "underline", cursor: "pointer" }}>Reset local data</button></div>
       </div>
+        </>
+      )}
     </div>
   );
 }

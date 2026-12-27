@@ -251,6 +251,7 @@ export default function App() {
         ))}
       </tbody></table>
       <RateForm farmId={currentFarm} onDone={loadDashboard} />
+      <CreateFarmPanel onCreated={(fid, name) => { loadFarms(); setCurrentFarm(fid); setFarmId(fid); toast(`Farm "${name}" created — now set Supervisor PIN below`); }} />
       <SupervisorAccessPanel farmId={currentFarm} onDone={loadDashboard} />
     </div>}
 
@@ -263,6 +264,36 @@ export default function App() {
         {audit.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "#888" }}>No audit entries</td></tr>}
       </tbody></table>
     </div>}
+  </div>;
+}
+
+function CreateFarmPanel({ onCreated }: { onCreated: (farmId: string, name: string) => void }) {
+  const [name, setName] = useState("");
+  const [ownerPhone, setOwnerPhone] = useState("+254711571248");
+  const [ownerName, setOwnerName] = useState("Peter Rugut");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!name.trim()) { setMsg("Enter farm name"); return; }
+    setBusy(true);
+    try {
+      const res = await api.createFarm(name.trim(), ownerPhone.trim(), ownerName.trim()) as { farm_id: string; name: string };
+      setMsg(`Created ${res.name} (${res.farm_id.slice(0,8)}) — select it above to add Supervisor PIN`);
+      setName("");
+      onCreated(res.farm_id, res.name);
+    } catch (e) { setMsg(String(e)); }
+    finally { setBusy(false); }
+  }
+  return <div style={{ marginTop: 20, padding: 14, border: "1px solid #C8E6C9", borderRadius: 10, background: "#F1F8E1" }}>
+    <div style={{ fontWeight: 800, color: "#1B4332" }}>+ Create Farm (Admin only)</div>
+    <div style={{ fontSize: 12, color: "#555", marginTop: 4 }}>Like trading — you create firm, then give supervisor their PIN. Farm appears in dropdown per farm with its stats.</div>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+      <input placeholder="Farm name e.g. Kapkisiara Tea" value={name} onChange={e=> setName(e.target.value)} style={{ flex: "1 1 200px", padding: "10px", borderRadius: 8, border: "2px solid #A5D6A7" }} />
+      <input placeholder="Owner phone +254..." value={ownerPhone} onChange={e=> setOwnerPhone(e.target.value)} style={{ flex: "1 1 160px", padding: "10px", borderRadius: 8, border: "1px solid #DDD" }} />
+      <input placeholder="Owner name" value={ownerName} onChange={e=> setOwnerName(e.target.value)} style={{ flex: "1 1 140px", padding: "10px", borderRadius: 8, border: "1px solid #DDD" }} />
+      <button className="primary" onClick={submit} disabled={busy} style={{ padding: "10px 16px", borderRadius: 8, background: "#1B4332", color: "white", fontWeight: 700, border: 0, cursor: "pointer" }}>{busy ? "..." : "Create Farm"}</button>
+    </div>
+    {msg && <div style={{ marginTop: 8, fontSize: 12, color: msg.startsWith("Created") ? "#2E7D32" : "#C62828" }}>{msg}</div>}
   </div>;
 }
 

@@ -23,6 +23,7 @@ export const api = {
   setupAdmin: (username: string, password: string) => req("/api/admin/setup", { method: "POST", body: JSON.stringify({ username, password }) }),
   me: () => req("/api/admin/me"),
   farms: () => req("/api/farms"),
+  createFarm: (name: string, owner_phone: string, owner_name?: string) => req("/api/farms", { method: "POST", body: JSON.stringify({ name, owner_phone, owner_name }) }),
   workers: (fid: string) => req(`/api/farms/${fid}/workers`),
   payroll: (fid: string, weekStart: string) => req(`/api/farms/${fid}/payroll/${weekStart}`),
   payrollWeeks: (fid: string) => req(`/api/farms/${fid}/payroll`),
