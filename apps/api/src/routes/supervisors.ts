@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { getDb, type DbClient, withTransaction } from "@tea-ledger/database";
-import { requireAdminForFarm } from "../admin-auth.js";
+import { requireAdminForFarm, requireAdminAnyFarm } from "../admin-auth.js";
 import {
   hashSupervisorPassword,
   normalizeSupervisorUsername,
@@ -32,7 +32,7 @@ async function auditSupervisorManagement(opts: {
 export async function supervisorsRoutes(app: FastifyInstance) {
   app.get("/api/admin/farms/:farmId/supervisors", async (req, reply) => {
     const { farmId } = req.params as { farmId: string };
-    const admin = await requireAdminForFarm(req, reply, farmId);
+    const admin = await requireAdminAnyFarm(req, reply);
     if (!admin) return;
     const db = await getDb();
     const result = await db.query(
@@ -47,7 +47,7 @@ export async function supervisorsRoutes(app: FastifyInstance) {
 
   app.post("/api/admin/farms/:farmId/supervisors", async (req, reply) => {
     const { farmId } = req.params as { farmId: string };
-    const admin = await requireAdminForFarm(req, reply, farmId);
+    const admin = await requireAdminAnyFarm(req, reply);
     if (!admin) return;
     const body = (req.body ?? {}) as SupervisorCredentialBody;
     const username = normalizeSupervisorUsername(body.username);
@@ -104,7 +104,7 @@ export async function supervisorsRoutes(app: FastifyInstance) {
     "/api/admin/farms/:farmId/supervisors/:userId/reset-password",
     async (req, reply) => {
       const { farmId, userId } = req.params as { farmId: string; userId: string };
-      const admin = await requireAdminForFarm(req, reply, farmId);
+      const admin = await requireAdminAnyFarm(req, reply);
       if (!admin) return;
       const body = (req.body ?? {}) as SupervisorCredentialBody;
       const password = validateSupervisorPassword(body.password);
