@@ -11,6 +11,8 @@ import { cronRoutes } from "./routes/cron.js";
 import { payrollRoutes } from "./routes/payroll.js";
 import { adminRoutes } from "./routes/admin.js";
 import { cleanupRoutes } from "./routes/cleanup.js";
+import { supervisorRoutes } from "./routes/supervisor.js";
+import { supervisorsRoutes } from "./routes/supervisors.js";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -47,6 +49,8 @@ export async function buildApp() {
   app.register(payrollRoutes);
   app.register(adminRoutes);
   app.register(cleanupRoutes);
+  app.register(supervisorRoutes);
+  app.register(supervisorsRoutes);
   app.setErrorHandler((err: unknown, _req: unknown, reply: { status: (c: number) => { send: (o: unknown) => void } }) => {
     (app.log as { error: (e: unknown) => void }).error(err);
     const msg = err instanceof Error ? err.message : String(err);
