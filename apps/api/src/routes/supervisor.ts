@@ -47,28 +47,29 @@ async function auditSupervisorLogin(opts: {
 export async function supervisorRoutes(app: FastifyInstance) {
   app.post("/api/supervisor/login", async (req, reply) => {
     const body = (req.body ?? {}) as SupervisorLoginBody;
-    const farmId = typeof body.farm_id === "string" ? body.farm_id.trim() : "";
+    const rawFarmId = typeof body.farm_id === "string" ? body.farm_id.trim() : "";
     const normalized = normalizeSupervisorUsername(body.username);
-    if (!farmId || !normalized.ok || typeof body.password !== "string") {
-      return reply.status(400).send({
-        error: normalized.ok
-          ? "farm_id, username, and password are required"
-          : normalized.reason,
-      });
-    }
-    if (!UUID_PATTERN.test(farmId)) {
-      return reply.status(400).send({ error: "farm_id must be a valid UUID" });
-    }
-
+    if (!normalized.ok) return reply.status(400).send({ error: normalized.reason });
+    if (typeof body.password !== "string" || !body.password) return reply.status(400).send({ error: "username and password are required" });
+    // farm_id is optional now — credentials lead to their own farm (prop-firm style)
+    let farmId = rawFarmId;
     const db = await getDb();
-    const farm = await db.query("SELECT farm_id FROM farms WHERE farm_id=$1 LIMIT 1", [
-      farmId,
-    ]);
-    if ((farm.rows as unknown[]).length === 0) {
-      // Preserve the same password-verification cost without revealing whether
-      // a guessed farm is registered or triggering a foreign-key error.
-      await verifySupervisorPasswordOrDummy(body.password);
-      return reply.status(401).send({ error: "invalid supervisor credentials" });
+    if (rawFarmId) {
+      if (!UUID_PATTERN.test(rawFarmId)) return reply.status(400).send({ error: "farm_id must be a valid UUID" });
+      const farm = await db.query("SELECT farm_id FROM farms WHERE farm_id=$1 LIMIT 1", [rawFarmId]);
+      if ((farm.rows as unknown[]).length === 0) {
+        await verifySupervisorPasswordOrDummy(body.password);
+        return reply.status(401).send({ error: "invalid supervisor credentials" });
+      }
+    } else {
+      // No farm_id supplied — resolve farm from username (global unique ID)
+      const find = await db.query("SELECT farm_id FROM users WHERE username=$1 AND role='supervisor' LIMIT 1", [normalized.value]);
+      const found = (find.rows as Array<{ farm_id:string }>)[0];
+      if (!found) {
+        await verifySupervisorPasswordOrDummy(body.password);
+        return reply.status(401).send({ error: "invalid supervisor credentials" });
+      }
+      farmId = found.farm_id;
     }
     const lockedUntil = await supervisorLoginLock(db, farmId, normalized.value);
     if (lockedUntil) {

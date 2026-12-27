@@ -32,7 +32,6 @@ export default function App() {
   const [farmName, setFarmName] = useState(localStorage.getItem("farm_name") ?? "");
   const [supervisorToken, setSupervisorToken] = useState(localStorage.getItem("supervisor_token") ?? "");
   const [supervisorUser, setSupervisorUser] = useState(localStorage.getItem("supervisor_user") ?? "");
-  const [loginFarmId, setLoginFarmId] = useState("");
   const [loginId, setLoginId] = useState("");
   const [loginPass, setLoginPass] = useState("");
   const [farmsList, setFarmsList] = useState<Array<{farm_id:string,name:string}>>([]);
@@ -103,18 +102,17 @@ export default function App() {
   }
 
   async function loginSupervisor() {
-    if (!loginFarmId) { setToast("Pick your farm", "error"); return; }
     if (!loginId || !/^\d{6}$/.test(loginId.trim())) { setToast("Enter your 6-digit ID", "error"); return; }
     if (!loginPass || loginPass.length < 4) { setToast("Enter password given by Admin", "error"); return; }
     try {
-      const res = await fetch("/api/supervisor/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ farm_id: loginFarmId, username: loginId.trim(), password: loginPass }) });
+      const res = await fetch("/api/supervisor/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: loginId.trim(), password: loginPass }) });
       const data = await res.json() as any;
       if (!res.ok) throw new Error(data.error ?? await res.text());
       localStorage.setItem("supervisor_token", data.token);
       localStorage.setItem("supervisor_user", data.username);
       localStorage.setItem("farm_id", data.farm_id);
       const matched = farmsList.find(f=>f.farm_id===data.farm_id);
-      const resolvedName = matched?.name ?? farmName ?? data.farm_id.slice(0,8);
+      const resolvedName = matched?.name ?? data.farm_name ?? farmName ?? data.farm_id.slice(0,8);
       localStorage.setItem("farm_name", resolvedName);
       setSupervisorToken(data.token);
       setSupervisorUser(data.username);
@@ -312,11 +310,6 @@ export default function App() {
               <div style={{ fontWeight: 900, fontSize: 18, color: "#0F2D1E" }}>Log in to your farm</div>
               <div style={{ fontSize: 12, color: "#6B7D6B", marginTop: 4 }}>Use ID + Pass from Admin WhatsApp</div>
               <div style={{ background:"white", border:"1px solid #E3E9E3", borderRadius:16, padding:14, marginTop:16, textAlign:"left" }}>
-                <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A", letterSpacing:0.4, textTransform:"uppercase" }}>Farm</label>
-                <select value={loginFarmId} onChange={e=> setLoginFarmId(e.target.value)} style={{ width: "100%", marginTop: 6, padding: "12px 14px", fontSize: 14, borderRadius: 12, border: "1.5px solid #C8E6C9", background: "white", fontWeight:700 }}>
-                  <option value="">— Choose your farm —</option>
-                  {[...new Map(farmsList.filter(f=> f.name.toLowerCase() !== "default farm").map(f=>[f.name, f])).values()].map(f=> <option key={f.farm_id} value={f.farm_id}>{f.name} ({f.farm_id.slice(0,4)})</option>)}
-                </select>
                 <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginTop:12 }}>
                   <div>
                     <label style={{ fontSize:11, fontWeight:800, color:"#2D4A3A", letterSpacing:0.3 }}>ID — 6 numbers</label>
