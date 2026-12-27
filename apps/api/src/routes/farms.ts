@@ -20,7 +20,7 @@ export async function farmsRoutes(app: FastifyInstance) {
       // Turso uses TEXT not JSONB, no ::jsonb cast
       const isTurso = (db as any).type === "turso";
       const sql = isTurso
-        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=$2"
+        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=excluded.settings"
         : "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb";
       try { await db.query(sql, [farmId, settings]); } catch (e:any) { console.warn("farm_settings insert warn", e.message?.slice(0,120)); }
     }
@@ -65,7 +65,7 @@ export async function farmsRoutes(app: FastifyInstance) {
       } catch {}
       const isTurso2 = (db2 as any).type === "turso";
       const sql2 = isTurso2
-        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=$2"
+        ? "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2) ON CONFLICT(farm_id) DO UPDATE SET settings=excluded.settings"
         : "INSERT INTO farm_settings (farm_id, settings) VALUES ($1,$2::jsonb) ON CONFLICT (farm_id) DO UPDATE SET settings=$2::jsonb";
       try { await db2.query(sql2, [farmId, JSON.stringify(merged)]); } catch {}
     }
