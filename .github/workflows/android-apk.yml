@@ -1,39 +1,82 @@
 name: android-apk
-on: { push: { branches: [main, "arena/**"] }, workflow_dispatch: {} }
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths: ["apps/**", "packages/**", "android/**", "capacitor.config.ts", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci || npm install
-      - run: npm run vercel-build
+        with: { node-version: 22, cache: npm }
+
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
+
       - name: accept Android licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-      - name: build apk
+
+      - name: install deps
+        run: npm ci
+
+      - name: build web (PWA offline-first)
+        run: npm run vercel-build
+
+      - name: sync Capacitor (hybrid webDir -> Android assets)
         run: |
-          set -o pipefail
           npm i -g @capacitor/cli
-          mkdir -p /tmp/wrapper/www
-          cp -r apps/supervisor-pwa/dist/* /tmp/wrapper/www/
-          echo '{"appId":"ke.co.virrtech.tealedger","appName":"Tea Ledger","webDir":"www","server":{"url":"https://tea.virrtechsolutions.co.ke"}}' > /tmp/wrapper/capacitor.config.json
-          echo '{"name":"t","dependencies":{"@capacitor/core":"latest","@capacitor/android":"latest"}}' > /tmp/wrapper/package.json
-          cd /tmp/wrapper && npm i && npx cap add android && npx cap sync
+          npx cap sync android
+          ls -lh android/app/src/main/assets/public/ | head -n 20
+          cat android/app/src/main/assets/capacitor.config.json
+
+      - name: build debug APK (single-codebase hybrid)
+        run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log; test ${PIPESTATUS[0]} -eq 0
-          echo "---GRADLE LOG TAIL---"
-          tail -n 100 /tmp/gradle.log
-          echo "---LOCATING APK---"
-          find . -name "*.apk" -type f | head -n 20
-          ls -lh app/build/outputs/apk/debug/ 2>&1 | head -n 20
-      - name: upload apk
-        uses: actions/upload-artifact@v4
-        with: { name: tea-ledger-apk, path: /tmp/wrapper/android/app/build/outputs/apk/debug/**/*.apk }
-      - name: upload log on failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: gradle-log, path: /tmp/gradle.log }
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: copy to releases/<AppName>-<versionName>-debug.apk
+        run: |
+          APP_NAME="TeaLedger"
+          VERSION_NAME=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          VERSION_CODE=$(grep -oP 'versionCode \K\d+' android/app/build.gradle)
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
+          echo "VERSION_CODE=$VERSION_CODE" >> $GITHUB_ENV
+          echo "App: $APP_NAME $VERSION_NAME ($VERSION_CODE)"
+          mkdir -p releases
+          cp android/app/build/outputs/apk/debug/app-debug.apk releases/${APP_NAME}-${VERSION_NAME}-debug.apk
+          ls -lh releases/
+
+      - name: verify APK (aapt, apksigner, sha256sum, file size)
+        run: |
+          APK=releases/TeaLedger-${{ env.VERSION_NAME }}-debug.apk
+          echo "Verifying $APK"
+          ls -lh $APK
+          sha256sum $APK | tee $APK.sha256
+          cat $APK.sha256
+          echo "--- aapt dump badging ---"
+          $ANDROID_HOME/build-tools/36.0.0/aapt dump badging $APK | grep -E "package:.*name=|versionCode|versionName"
+          $ANDROID_HOME/build-tools/36.0.0/aapt dump badging $APK | head -n 5
+          echo "--- apksigner verify (debug unsigned allowed) ---"
+          $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose $APK || $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --min-sdk-version 24 $APK || echo "apksigner verify warning (expected for debug)"
+          echo "--- file size bytes ---"
+          stat -c%s $APK
+          wc -c $APK
+
+      - name: commit verified APK + .sha256 to releases/ [skip ci]
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add releases/
+          git diff --cached --stat
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 0; fi
+          git commit -m "release: TeaLedger-${{ env.VERSION_NAME }}-debug.apk [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}

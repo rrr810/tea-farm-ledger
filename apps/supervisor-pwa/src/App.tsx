@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import { db, todayEAT } from "./db.js";
 import type { LocalWorker, DailyEntryLocal } from "./db.js";
 import { normalizeKePhone, calculateWorkerWeekPayKes } from "@tea-ledger/core";
+import { apiUrl } from "./apiBase.js";
 
 type Tab = "daily" | "workers";
 
@@ -115,7 +116,7 @@ export default function App() {
     }, 900);
     return () => { window.removeEventListener("online", onO); window.removeEventListener("offline", onF); clearInterval(id); };
   }, [selectedDate, farmId]);
-  useEffect(()=>{ fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{}); },[]);
+  useEffect(()=>{ fetch(apiUrl("/api/farms")).then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{}); },[]);
 
   useEffect(() => {
     if (!online || pending === 0 || syncing) return;
@@ -139,7 +140,7 @@ export default function App() {
     }
     if (v && online) {
       try {
-        const res = await fetch(`/api/farms/${v}/workers`);
+        const res = await fetch(apiUrl(`/api/farms/${v}/workers`));
         if (res.ok) {
           const data = await res.json() as { workers: LocalWorker[] };
           for (const w of data.workers) await db.workers.put(w);
@@ -152,7 +153,7 @@ export default function App() {
     if (!loginId || !/^\d{6}$/.test(loginId.trim())) { setToast("Enter your 6-digit ID", "error"); return; }
     if (!loginPass || loginPass.length < 4) { setToast("Enter password given by Admin", "error"); return; }
     try {
-      const res = await fetch("/api/supervisor/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: loginId.trim(), password: loginPass }) });
+      const res = await fetch(apiUrl("/api/supervisor/login"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: loginId.trim(), password: loginPass }) });
       const data = await res.json() as any;
       if (!res.ok) throw new Error(data.error ?? await res.text());
       localStorage.setItem("supervisor_token", data.token);
@@ -174,7 +175,7 @@ export default function App() {
       setSupervisorUser(data.username);
       setFarmId(data.farm_id);
       setFarmName(resolvedName);
-      fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{});
+      fetch(apiUrl("/api/farms")).then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{});
       await saveFarmId(data.farm_id);
       setToast(`Karibu ${data.username}! — ${resolvedName}`, "success");
     } catch (e:any) { setToast(`Login failed: ${e.message}`, "error"); }
@@ -203,7 +204,7 @@ export default function App() {
     // Instant server create when online — admin sees immediately, no sync wait for workers
     if (online && supervisorToken) {
       try {
-        await fetch(`/api/farms/${farmId}/workers`, {
+        await fetch(apiUrl(`/api/farms/${farmId}/workers`), {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${supervisorToken}` },
           body: JSON.stringify({ worker_id, full_name: worker.full_name, phone_e164: worker.phone_e164, consent_at: worker.consent_at }),
@@ -343,6 +344,7 @@ export default function App() {
     setSyncing(true);
     try {
       const events = all.map(o => o.payload);
+      const res = await fetch(apiUrl("/api/sync/push"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }) });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json() as { accepted: number; duplicates: number; flaggedAsCorrection: number; conflicts: number };
       for (const o of all) await db.outbox.delete(o.event_id);

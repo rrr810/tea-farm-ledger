@@ -21,7 +21,7 @@ const publicDir = join(__dirname, "../../public"); // dist will adjust, check bo
 import { existsSync } from "node:fs";
 export async function buildApp() {
   const app = Fastify({ logger: true });
-  await app.register(cors, { origin: true });
+  await app.register(cors, { origin: "*", methods: ["GET","POST","OPTIONS"], allowedHeaders: ["Content-Type","Authorization"] });
   // Serve PWA static from public if exists (built via vite)
   const candidates = [publicDir, join(process.cwd(), "apps/api/public"), join(process.cwd(), "public")];
   for (const dir of candidates) {

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tea Ledger</string>
+    <string name="title_activity_main">Tea Ledger</string>
+    <string name="package_name">ke.co.virrtech.tealedger</string>
+    <string name="custom_url_scheme">ke.co.virrtech.tealedger</string>
+</resources>
