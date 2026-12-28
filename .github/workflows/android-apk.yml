@@ -45,14 +45,18 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
           echo "=== GRADLE SUCCESS ==="
 
-      - name: show gradle tail on failure (bypasses TLS-blocked artifact)
+      - name: show gradle root cause on failure
         if: failure()
         run: |
-          echo "=== GRADLE LOG (last 300 lines) ==="
-          tail -n 300 /tmp/gradle.log || cat /tmp/gradle.log || echo "no log"
-          echo "=== ANNOTATE FAILURE ==="
-          TAIL=$(tail -n 50 /tmp/gradle.log | tr -d '\r' | head -c 4000)
-          echo "::error title=Gradle failed::$TAIL"
+          echo "=== FULL GRADLE LOG HEAD ==="
+          head -n 100 /tmp/gradle.log
+          echo "=== GREP FOR FAILURE ==="
+          grep -n -i -A 8 -B 4 "FAILURE\|What went wrong\|error:" /tmp/gradle.log | head -n 150 || true
+          echo "=== TAIL ==="
+          tail -n 100 /tmp/gradle.log
+          # Create annotations for each failure line (up to 10)
+          grep -m 10 -A 6 "What went wrong" /tmp/gradle.log | while read -r line; do echo "::error::$line"; done || true
+          grep -m 10 "FAILURE:\|error:" /tmp/gradle.log | head -n 10 | while read -r line; do echo "::error::$line"; done || true
 
       - name: upload gradle log (always)
         if: always()
