@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@tea-ledger/database";
-import { buildCompactDailyOwnerSms, buildDailyAbsentSms, buildDailyNoPluckingSms, buildDailyWorkerNoPluckingSms, buildDailyWorkerSms, calculateWorkerWeekPayKes, countSegments, } from "@tea-ledger/core";
+import { buildDailyAbsentSms, buildDailyNoPluckingSms, buildDailyWorkerNoPluckingSms, buildDailyWorkerSms, calculateWorkerWeekPayKes, countSegments, } from "@tea-ledger/core";
 import { createMobileSasaAdapter, lookupMobileSasaDeliveryReport, MOBILE_SASA_PART_COST_CENTS, } from "./mobilesasa.js";
 /**
  * This is intentionally a narrow, explicit live path. Existing cron/weekly SMS
@@ -267,12 +267,15 @@ export async function sendLiveDailySms(opts) {
     }
     const totalKgUnits = ownerLines.reduce((sum, line) => sum + line.kgUnits, 0);
     const totalPayEstimateKes = ownerLines.reduce((sum, line) => sum + line.amountKes, 0);
-    const ownerBody = buildCompactDailyOwnerSms({
+    // Owner gets full daily breakdown: each picker name + kg + pay, then total + rate (user wants "all workers kg and name then on end total and price for day x price per kg")
+    const { buildDailySms } = await import("@tea-ledger/core");
+    const ownerBody = buildDailySms({
         dateLabel,
         totalKgUnits,
         pickerCount: ownerLines.length,
+        lines: ownerLines.map(l => ({ name: l.name, kgUnits: l.kgUnits })),
+        rateCentsPerKg,
         totalPayEstimateKes,
-        lines: ownerLines,
     }).body;
     const ownerResult = await persistOnce({
         farmId: opts.farmId,

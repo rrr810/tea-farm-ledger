@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "@tea-ledger/database";
 import {
   buildCompactDailyOwnerSms,
+  buildDailySms,
   buildDailyAbsentSms,
   buildDailyNoPluckingSms,
   buildDailyWorkerNoPluckingSms,
@@ -334,12 +335,15 @@ export async function sendLiveDailySms(opts: { farmId: string; date: string }) {
 
   const totalKgUnits = ownerLines.reduce((sum, line) => sum + line.kgUnits, 0);
   const totalPayEstimateKes = ownerLines.reduce((sum, line) => sum + line.amountKes, 0);
-  const ownerBody = buildCompactDailyOwnerSms({
+  // Owner gets full daily breakdown: each picker name + kg + pay, then total + rate (user wants "all workers kg and name then on end total and price for day x price per kg")
+  const { buildDailySms } = await import("@tea-ledger/core");
+  const ownerBody = buildDailySms({
     dateLabel,
     totalKgUnits,
     pickerCount: ownerLines.length,
+    lines: ownerLines.map(l=>({ name:l.name, kgUnits:l.kgUnits })),
+    rateCentsPerKg,
     totalPayEstimateKes,
-    lines: ownerLines,
   }).body;
   const ownerResult = await persistOnce({
     farmId: opts.farmId,

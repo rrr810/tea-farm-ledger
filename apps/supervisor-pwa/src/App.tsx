@@ -229,6 +229,12 @@ export default function App() {
     }
     const present = daily.filter(d => d.present);
     if (present.length === 0) { setToast("Enter at least one worker’s kg before Done", "error"); return; }
+    // Warn if some active workers left blank (forgetting a picker) - prevents missing out
+    const missing = activeWorkers.filter(w => !daily.some(d => d.worker_id === w.worker_id));
+    if (missing.length > 0) {
+      const names = missing.map(m=>m.full_name).join(", ");
+      if (!confirm(`You have ${activeWorkers.length} active but ${missing.length} left blank (${names}). Leave them as not-recorded? (Tap OK to continue, Cancel to fill them)`)) return;
+    }
     const device_id = getDeviceId();
     for (const d of daily) {
       if (d.present) {
