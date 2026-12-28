@@ -1,0 +1,35 @@
+name: android-apk
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths: ["apps/supervisor-pwa/**", "apk-wrapper/**", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --include=dev || npm install --include=dev
+      - run: npm run vercel-build
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - name: build capacitor apk
+        run: |
+          npm i -g @capacitor/cli
+          rm -rf /tmp/apk-wrapper
+          mkdir -p /tmp/apk-wrapper/www
+          cp -r apps/supervisor-pwa/dist/* /tmp/apk-wrapper/www/
+          cat > /tmp/apk-wrapper/capacitor.config.json <<'JSON'
+          {"appId":"ke.co.virrtech.tealedger","appName":"Tea Ledger","webDir":"www","server":{"url":"https://tea.virrtechsolutions.co.ke","cleartext":false},"android":{"backgroundColor":"#1B5E20"}}
+          JSON
+          cat > /tmp/apk-wrapper/package.json <<'JSON'
+          {"name":"tea-apk","private":true,"dependencies":{"@capacitor/core":"latest","@capacitor/android":"latest"}}
+          JSON
+          cd /tmp/apk-wrapper && npm i && npx cap add android && npx cap sync
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+          ls -lh app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: tea-ledger-apk-debug, path: /tmp/apk-wrapper/android/app/build/outputs/apk/debug/*.apk }
