@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      checks: write
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -42,11 +43,16 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
-          echo "=== GRADLE TAIL ==="
-          tail -n 200 /tmp/gradle.log
-          echo "=== FIND APK ==="
-          find . -name "*.apk" -type f 2>&1 | head -n 20
-          ls -lh app/build/outputs/apk/debug/ 2>&1 | head -n 20
+          echo "=== GRADLE SUCCESS ==="
+
+      - name: show gradle tail on failure (bypasses TLS-blocked artifact)
+        if: failure()
+        run: |
+          echo "=== GRADLE LOG (last 300 lines) ==="
+          tail -n 300 /tmp/gradle.log || cat /tmp/gradle.log || echo "no log"
+          echo "=== ANNOTATE FAILURE ==="
+          TAIL=$(tail -n 50 /tmp/gradle.log | tr -d '\r' | head -c 4000)
+          echo "::error title=Gradle failed::$TAIL"
 
       - name: upload gradle log (always)
         if: always()
