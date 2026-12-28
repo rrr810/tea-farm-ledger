@@ -52,6 +52,10 @@ export function AnalyticsTab({ farmId }: { farmId: string }) {
       <button onClick={load} style={{ background:"#1B4332", color:"white", border:0, padding:"6px 12px", borderRadius:8, fontSize:12, cursor:"pointer" }}>Refresh</button>
       <span style={{ fontSize:11, color:"#6B7D6B" }}>Clean view — no red alarms, just status</span>
     </div>
+    <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+      <button onClick={async()=>{ if(!confirm(`Seed ${farmId} with 10 demo workers + Mon-Sat kg for week ${weekStart}? This is for demo reports PDF only.`)) return; const r=await fetch(`/api/farms/${farmId}/seed-demo`,{method:"POST", headers:{"Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("admin_token")}`}, body:JSON.stringify({weekStart})}); const d=await r.json(); alert(`Seeded ${d.createdWorkers} workers, ${d.events} events for ${d.weekStart}→${d.weekEnd}. Reloading analytics...`); load(); }} style={{ background:"#E8F5E9", border:"1px solid #A5D6A7", color:"#1B4332", padding:"6px 12px", borderRadius:8, fontSize:12, fontWeight:700, cursor:"pointer" }}>🌱 Seed 10 workers + 1-week demo</button>
+      <a href={`/api/farms/${farmId}/register/${weekStart}?format=html`} target="_blank" rel="noreferrer" style={{ background:"#1B4332", color:"white", padding:"6px 12px", borderRadius:8, fontSize:12, fontWeight:700, textDecoration:"none" }}>📄 Weekly PDF</a>
+    </div>
     {msg && <div style={{ background:"#FFF3E0", padding:"8px 12px", borderRadius:8, fontSize:12 }}>{msg}</div>}
 
     {/* Sub-tabs */}
