@@ -212,6 +212,23 @@ export async function analyticsRoutes(app: FastifyInstance) {
       // day.confirmed
       try { await db.query("INSERT INTO events (event_id, farm_id, device_id, author, event_type, payload, business_date, client_timestamp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [randomUUID(), farmId, randomUUID(), "seed-demo", "day.confirmed", JSON.stringify({date}), date, new Date().toISOString()]); } catch {}
     }
+    // Also backfill 5 prior months so Monthly Harvest & Wage Trend shows 6 bars like screenshots (demo preview)
+    const monthsBack = 5;
+    for (let mb = 1; mb <= monthsBack; mb++) {
+      const d = new Date(weekStart + "T12:00:00+03:00");
+      d.setMonth(d.getMonth() - mb);
+      const midMonth = d.toISOString().slice(0,7) + "-15";
+      const seasonal = 0.8 + Math.random()*0.4 + (mb===1 ? 0.15 : mb===4 ? -0.15 : 0);
+      for (const w of workerIds) {
+        for (let k=0;k<6;k++) { // 6 plucking days that month
+          const dayOffset = k*4 + Math.floor(Math.random()*3);
+          const ds = new Date(midMonth+"T12:00:00+03:00"); ds.setDate(5+dayOffset);
+          const dsStr = ds.toISOString().slice(0,10);
+          const kg = Math.round((10 + Math.random()*14) * seasonal * 10)/10;
+          try { await db.query("INSERT INTO events (event_id, farm_id, device_id, author, event_type, payload, business_date, client_timestamp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [randomUUID(), farmId, randomUUID(), "seed-demo-backfill","pluck.logged", JSON.stringify({worker_id:w.id, kg_units: Math.round(kg*10), present:true}), dsStr, new Date().toISOString()]); events++; } catch {}
+        }
+      }
+    }
     // Mark week as open (pay_weeks entry for payroll to see)
     try { await db.query("INSERT INTO pay_weeks (farm_id, week_start, week_end, status) VALUES ($1,$2,$3,'open') ON CONFLICT(farm_id, week_start) DO NOTHING", [farmId, weekStart, addDays(weekStart,5)]); } catch {}
     return { ok:true, weekStart, weekEnd: addDays(weekStart,5), createdWorkers: created, events, workerIds: workerIds.slice(0,3) };
