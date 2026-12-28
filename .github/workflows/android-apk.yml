@@ -15,7 +15,7 @@ jobs:
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
       - name: build apk
         run: |
-          set -x
+          set -o pipefail
           npm i -g @capacitor/cli
           mkdir -p /tmp/wrapper/www
           cp -r apps/supervisor-pwa/dist/* /tmp/wrapper/www/
@@ -24,14 +24,16 @@ jobs:
           cd /tmp/wrapper && npm i && npx cap add android && npx cap sync
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log
-          echo "EXIT:$?"
-          ls -lh app/build/outputs/apk/debug/*.apk 2>&1 | tee -a /tmp/gradle.log
-          cat /tmp/gradle.log
-      - name: upload gradle log on failure
-        if: failure()
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log; test ${PIPESTATUS[0]} -eq 0
+          echo "---GRADLE LOG TAIL---"
+          tail -n 100 /tmp/gradle.log
+          echo "---LOCATING APK---"
+          find . -name "*.apk" -type f | head -n 20
+          ls -lh app/build/outputs/apk/debug/ 2>&1 | head -n 20
+      - name: upload apk
+        uses: actions/upload-artifact@v4
+        with: { name: tea-ledger-apk, path: /tmp/wrapper/android/app/build/outputs/apk/debug/**/*.apk }
+      - name: upload log on failure
+        if: always()
         uses: actions/upload-artifact@v4
         with: { name: gradle-log, path: /tmp/gradle.log }
-      - uses: actions/upload-artifact@v4
-        with: { name: tea-ledger-apk, path: /tmp/wrapper/android/app/build/outputs/apk/debug/*.apk }
-        if: success()
