@@ -113,6 +113,11 @@ export async function supervisorRoutes(app: FastifyInstance) {
     }
 
     await clearSupervisorLoginFailures(db, farmId, normalized.value);
+    let farmName: string | null = null;
+    try {
+      const fr = await db.query("SELECT name FROM farms WHERE farm_id=$1 LIMIT 1", [farmId]);
+      farmName = (fr.rows as Array<{name:string}>)[0]?.name ?? null;
+    } catch {}
     const token = createSupervisorSessionToken();
     const tokenDigest = digestSupervisorSessionToken(token);
     const expiresAt = new Date(Date.now() + SUPERVISOR_SESSION_MS).toISOString();
@@ -134,6 +139,7 @@ export async function supervisorRoutes(app: FastifyInstance) {
       token,
       username: user.username,
       farm_id: user.farm_id,
+      farm_name: farmName ?? user.farm_id.slice(0,8),
       role: "supervisor",
       expires_at: expiresAt,
     };

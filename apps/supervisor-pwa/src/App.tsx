@@ -111,13 +111,15 @@ export default function App() {
       localStorage.setItem("supervisor_token", data.token);
       localStorage.setItem("supervisor_user", data.username);
       localStorage.setItem("farm_id", data.farm_id);
-      const matched = farmsList.find(f=>f.farm_id===data.farm_id);
-      const resolvedName = matched?.name ?? data.farm_name ?? farmName ?? data.farm_id.slice(0,8);
+      const resolvedName = data.farm_name ?? farmsList.find(f=>f.farm_id===data.farm_id)?.name ?? data.farm_id.slice(0,8);
       localStorage.setItem("farm_name", resolvedName);
+      try { await db.workers.clear(); await db.daily.clear(); } catch {}
       setSupervisorToken(data.token);
       setSupervisorUser(data.username);
-      saveFarmId(data.farm_id);
+      setFarmId(data.farm_id);
       setFarmName(resolvedName);
+      fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{});
+      saveFarmId(data.farm_id);
       setToast(`Karibu ${data.username}! — ${resolvedName}`, "success");
     } catch (e:any) { setToast(`Login failed: ${e.message}`, "error"); }
   }
@@ -184,7 +186,7 @@ export default function App() {
     setSelectedWorkerId("");
   }
 
-  const activeWorkers = workers.filter(w => w.status === "active");
+  const activeWorkers = workers.filter(w => w.status === "active" && (!farmId || w.farm_id === farmId));
 
   async function setKgForWorker(worker: LocalWorker, kgStr: string) {
     const kg = Number(kgStr);
