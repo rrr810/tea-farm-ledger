@@ -15,13 +15,23 @@ jobs:
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
       - name: build apk
         run: |
+          set -x
           npm i -g @capacitor/cli
           mkdir -p /tmp/wrapper/www
           cp -r apps/supervisor-pwa/dist/* /tmp/wrapper/www/
           echo '{"appId":"ke.co.virrtech.tealedger","appName":"Tea Ledger","webDir":"www","server":{"url":"https://tea.virrtechsolutions.co.ke"}}' > /tmp/wrapper/capacitor.config.json
           echo '{"name":"t","dependencies":{"@capacitor/core":"latest","@capacitor/android":"latest"}}' > /tmp/wrapper/package.json
           cd /tmp/wrapper && npm i && npx cap add android && npx cap sync
-          cd android && chmod +x gradlew && ./gradlew assembleDebug --info || (cat app/build/outputs/logs/*.txt 2>&1 | tail -n 50; exit 1)
-          ls -lh app/build/outputs/apk/debug/*.apk
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log
+          echo "EXIT:$?"
+          ls -lh app/build/outputs/apk/debug/*.apk 2>&1 | tee -a /tmp/gradle.log
+          cat /tmp/gradle.log
+      - name: upload gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: gradle-log, path: /tmp/gradle.log }
       - uses: actions/upload-artifact@v4
         with: { name: tea-ledger-apk, path: /tmp/wrapper/android/app/build/outputs/apk/debug/*.apk }
+        if: success()
