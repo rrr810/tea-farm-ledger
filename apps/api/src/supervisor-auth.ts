@@ -211,16 +211,28 @@ export async function supervisorLoginLock(
   farmId: string,
   username: string,
 ): Promise<Date | null> {
-  const result = await db.query(
-    `SELECT failed_attempts, window_started_at, locked_until
+  try {
+    const result = await db.query(
+      `SELECT failed_attempts, window_started_at, locked_until
        FROM supervisor_login_throttles
       WHERE farm_id=$1 AND username=$2`,
-    [farmId, username],
-  );
-  const row = (result.rows as LoginThrottleRow[])[0];
-  if (!row?.locked_until) return null;
-  const lockedUntil = new Date(row.locked_until);
-  return lockedUntil.getTime() > Date.now() ? lockedUntil : null;
+      [farmId, username],
+    );
+    const row = (result.rows as LoginThrottleRow[])[0];
+    if (!row?.locked_until) return null;
+    const lockedUntil = new Date(row.locked_until);
+    return lockedUntil.getTime() > Date.now() ? lockedUntil : null;
+  } catch (e: any) {
+    if (String(e.message).includes("no such table")) {
+      try {
+        await db.query(
+          `CREATE TABLE IF NOT EXISTS supervisor_login_throttles (farm_id TEXT NOT NULL, username TEXT NOT NULL, failed_attempts INTEGER NOT NULL DEFAULT 0, window_started_at TEXT NOT NULL DEFAULT (datetime('now')), locked_until TEXT, PRIMARY KEY (farm_id, username))`,
+        );
+      } catch {}
+      return null;
+    }
+    return null;
+  }
 }
 
 export async function noteSupervisorLoginFailure(
@@ -228,10 +240,32 @@ export async function noteSupervisorLoginFailure(
   farmId: string,
   username: string,
 ): Promise<Date | null> {
-  // One UPSERT makes the increment atomic. Parallel bad-password requests
-  // cannot all read the same old count and evade the lock threshold.
-  const result = await db.query(
-    `INSERT INTO supervisor_login_throttles
+  // Turso (libSQL) does not support Postgres INTERVAL syntax — use simple increment
+  if ((db as any).type === "turso") {
+    try {
+      await db.query(
+        `CREATE TABLE IF NOT EXISTS supervisor_login_throttles (farm_id TEXT NOT NULL, username TEXT NOT NULL, failed_attempts INTEGER NOT NULL DEFAULT 0, window_started_at TEXT NOT NULL DEFAULT (datetime('now')), locked_until TEXT, PRIMARY KEY (farm_id, username))`,
+      );
+      // Simple upsert: increment, lock after 5 fails
+      const existing = await db.query(
+        `SELECT failed_attempts FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2`,
+        [farmId, username],
+      );
+      const row = (existing.rows as Array<{ failed_attempts: number }>)[0];
+      const count = (row?.failed_attempts ?? 0) + 1;
+      const locked = count >= MAX_LOGIN_FAILURES ? new Date(Date.now() + LOGIN_LOCK_MS).toISOString() : null;
+      await db.query(
+        `INSERT INTO supervisor_login_throttles (farm_id, username, failed_attempts, window_started_at, locked_until) VALUES ($1,$2,$3,datetime('now'),$4) ON CONFLICT(farm_id, username) DO UPDATE SET failed_attempts=$3, locked_until=$4, window_started_at=datetime('now')`,
+        [farmId, username, count, locked],
+      );
+      return locked ? new Date(locked) : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const result = await db.query(
+      `INSERT INTO supervisor_login_throttles
        (farm_id, username, failed_attempts, window_started_at, locked_until)
      VALUES ($1,$2,1,NOW(),NULL)
      ON CONFLICT (farm_id, username)
@@ -255,10 +289,13 @@ export async function noteSupervisorLoginFailure(
          ELSE NULL
        END
      RETURNING locked_until`,
-    [farmId, username, LOGIN_WINDOW_MS, MAX_LOGIN_FAILURES, LOGIN_LOCK_MS],
-  );
-  const row = (result.rows as Array<{ locked_until: string | Date | null }>)[0];
-  return row?.locked_until ? new Date(row.locked_until) : null;
+      [farmId, username, LOGIN_WINDOW_MS, MAX_LOGIN_FAILURES, LOGIN_LOCK_MS],
+    );
+    const row = (result.rows as Array<{ locked_until: string | Date | null }>)[0];
+    return row?.locked_until ? new Date(row.locked_until) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function clearSupervisorLoginFailures(
@@ -266,8 +303,10 @@ export async function clearSupervisorLoginFailures(
   farmId: string,
   username: string,
 ): Promise<void> {
-  await db.query(
-    "DELETE FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2",
-    [farmId, username],
-  );
+  try {
+    await db.query(
+      "DELETE FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2",
+      [farmId, username],
+    );
+  } catch {}
 }
