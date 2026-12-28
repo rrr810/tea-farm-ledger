@@ -67,14 +67,17 @@ export async function getPayrollData(opts) {
     }));
     if (rates.length === 0)
         rates.push({ effectiveFrom: "2020-01-01", rateCentsPerKg: 900 });
-    // Adjustments applied to this week
-    const adjRes = await db.query("SELECT worker_id, kg_units, rate_cents_per_kg, reason FROM adjustments WHERE farm_id=$1 AND week_start=$2", [farmId, weekStart]);
+    // Adjustments applied to this week (table may not exist on old Turso DBs - handle gracefully)
     const adjustmentsByWorker = new Map();
-    for (const r of adjRes.rows) {
-        const list = adjustmentsByWorker.get(r.worker_id) ?? [];
-        list.push({ workerId: r.worker_id, kgUnits: r.kg_units, rateCentsPerKg: r.rate_cents_per_kg, reason: r.reason });
-        adjustmentsByWorker.set(r.worker_id, list);
+    try {
+        const adjRes = await db.query("SELECT worker_id, kg_units, rate_cents_per_kg, reason FROM adjustments WHERE farm_id=$1 AND week_start=$2", [farmId, weekStart]);
+        for (const r of adjRes.rows) {
+            const list = adjustmentsByWorker.get(r.worker_id) ?? [];
+            list.push({ workerId: r.worker_id, kgUnits: r.kg_units, rateCentsPerKg: r.rate_cents_per_kg, reason: r.reason });
+            adjustmentsByWorker.set(r.worker_id, list);
+        }
     }
+    catch { }
     // Prior amounts for anomaly (trailing 4 completed weeks before this week)
     const priorAmountsByWorker = new Map();
     const firstWeekByWorker = new Map();

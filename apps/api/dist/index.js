@@ -13,6 +13,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { cleanupRoutes } from "./routes/cleanup.js";
 import { supervisorRoutes } from "./routes/supervisor.js";
 import { supervisorsRoutes } from "./routes/supervisors.js";
+import { analyticsRoutes } from "./routes/analytics.js";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -53,6 +54,7 @@ export async function buildApp() {
     app.register(cleanupRoutes);
     app.register(supervisorRoutes);
     app.register(supervisorsRoutes);
+    app.register(analyticsRoutes);
     app.setErrorHandler((err, _req, reply) => {
         app.log.error(err);
         const msg = err instanceof Error ? err.message : String(err);

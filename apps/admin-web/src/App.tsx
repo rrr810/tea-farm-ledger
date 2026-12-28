@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { AnalyticsTab } from "./AnalyticsTab.js";
 import { SupervisorAccessPanel } from "./SupervisorAccessPanel.js";
 import { api, token, setToken, clearToken, farmId, setFarmId } from "./api.js";
 
-type Tab = "login" | "dashboard" | "workers" | "payroll" | "conflicts" | "sms" | "reports" | "import" | "settings" | "audit";
+type Tab = "login" | "dashboard" | "workers" | "payroll" | "conflicts" | "sms" | "reports" | "analytics" | "import" | "settings" | "audit";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>(token() ? "dashboard" : "login");
@@ -127,7 +128,7 @@ export default function App() {
       </div>
     </header>
     <nav style={{ padding: "12px 16px", background: "#EEF3EE", borderBottom: "1px solid #DDE3DD", display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {(["dashboard", "workers", "payroll", "conflicts", "sms", "reports", "import", "settings", "audit"] as Tab[]).map(t => (
+      {(["dashboard", "workers", "payroll", "conflicts", "sms", "reports", "analytics", "import", "settings", "audit"] as Tab[]).map(t => (
         <button key={t} onClick={() => setTab(t)} className={tab === t ? "active" : ""} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #2D6A4F", background: tab === t ? "#1B4332" : "white", color: tab === t ? "white" : "#1B4332", fontWeight: 600, cursor: "pointer" }}>{t}</button>
       ))}
     </nav>
@@ -238,6 +239,8 @@ export default function App() {
         {(monthly as any[]).length===0 && <tr><td colSpan={4} style={{ textAlign:"center", color:"#888" }}>No months yet</td></tr>}
       </tbody></table>
     </div>}
+
+    {tab === "analytics" && <div className="card"><AnalyticsTab farmId={currentFarm} /></div>}
 
     {tab === "import" && <div className="card">
       <h3>CSV Import — historical records</h3>
