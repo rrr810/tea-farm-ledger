@@ -133,14 +133,7 @@ export default function App() {
     </nav>
     {msg && <div style={{ margin: "10px 16px", padding: "8px 12px", background: "#FFF3E0", border: "1px solid #FFCC80", borderRadius: 8, fontSize: 13 }}>{msg}</div>}
 
-    {tab === "dashboard" && <div className="card">
-      <h3 style={{ marginTop: 0 }}>Dashboard — {farms.find(f => f.farm_id === currentFarm)?.name ?? "Farm"}</h3>
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <div style={{ background: "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{workers.length}</div><div style={{ fontSize: 12, color: "#555" }}>Workers</div></div>
-        <div style={{ background: "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{payrollWeeks.length}</div><div style={{ fontSize: 12, color: "#555" }}>Pay Weeks</div></div>
-        <div style={{ background: conflicts.length ? "#FDEDEC" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{conflicts.length}</div><div style={{ fontSize: 12, color: "#555" }}>Unresolved conflicts</div></div>
-        <div style={{ background: corrections.length ? "#FFF3E0" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{corrections.length}</div><div style={{ fontSize: 12, color: "#555" }}>Correction requests</div></div>
-      </div>
+    {tab === "dashboard" && <DashboardTab farmId={currentFarm} farmName={farms.find(f => f.farm_id === currentFarm)?.name ?? "Farm"} workers={workers} payrollWeeks={payrollWeeks} conflicts={conflicts} corrections={corrections} />}
       <h4>Pay Weeks</h4>
       <table><thead><tr><th>Week</th><th>Status</th><th>Locked At</th></tr></thead><tbody>
         {(payrollWeeks as Array<{ week_start: string; week_end: string; status: string; locked_at: string | null }>).map(w => (
@@ -410,5 +403,43 @@ function RateForm({ farmId, onDone }: { farmId: string; onDone: () => void }) {
     <input value={rate} onChange={e => setRate(e.target.value)} placeholder="KES/kg" style={{ width: 80 }} />
     <button className="primary" onClick={submit}>Set Rate</button>
     {msg && <span style={{ fontSize: 12 }}>{msg}</span>}
+  </div>;
+}
+
+function DashboardTab({ farmId, farmName, workers, payrollWeeks, conflicts, corrections }: { farmId: string; farmName: string; workers: unknown[]; payrollWeeks: unknown[]; conflicts: unknown[]; corrections: unknown[] }) {
+  const [sups, setSups] = useState<Array<{ username: string; user_id: string; created_at: string }>>([]);
+  const [farmSettings, setFarmSettings] = useState<any>(null);
+  useEffect(() => {
+    if (!farmId) return;
+    api.supervisors(farmId).then((r:any)=> setSups(r.supervisors ?? [])).catch(()=> setSups([]));
+    fetch(`/api/farms/${farmId}/settings`).then(r=> r.json()).then(d=> setFarmSettings(d)).catch(()=>{});
+  }, [farmId]);
+  return <div className="card">
+    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+      <div>
+        <h3 style={{ margin: 0 }}>Dashboard — {farmName}</h3>
+        <div style={{ fontSize: 12, color: "#2D6A4F", marginTop: 4 }}>{farmName} · {farmId.slice(0,8)} · Supervisor: {sups.map(s=> s.username).join(", ") || "—"} {farmSettings?.raw?.ownerName ? `· Owner: ${farmSettings.raw.ownerName}` : ""}</div>
+        <div style={{ fontSize: 11, color: "#6B7D6B" }}>{sups.length ? `${sups.length} supervisor(s) active — ID(s): ${sups.map(s=>s.username).join(", ")}` : "No supervisor yet — create in Settings"}</div>
+      </div>
+      <button onClick={()=> { fetch(`/api/admin/nuke-keep-only`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ keepFarmId: farmId, wipeWorkers: true }) }).then(r=> r.json()).then(d=> alert(`Kept ${d.kept?.name} — deleted ${d.deleted?.length} other farms, wiped ${d.wipedWorkers} worker rows. Refresh.`)).catch(e=> alert(String(e))); }} style={{ background: "#FFF3F3", color: "#C62828", border: "1px solid #EF9A9A", padding: "8px 12px", borderRadius: 8, fontSize: 12, height: 36 }}>⚠️ Keep Emdin only + wipe workers</button>
+    </div>
+    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
+      <div style={{ background: "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{workers.length}</div><div style={{ fontSize: 12, color: "#555" }}>Workers (Emdin only)</div></div>
+      <div style={{ background: "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{payrollWeeks.length}</div><div style={{ fontSize: 12, color: "#555" }}>Pay Weeks</div></div>
+      <div style={{ background: conflicts.length ? "#FDEDEC" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{conflicts.length}</div><div style={{ fontSize: 12, color: "#555" }}>Unresolved conflicts</div></div>
+      <div style={{ background: corrections.length ? "#FFF3E0" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{corrections.length}</div><div style={{ fontSize: 12, color: "#555" }}>Correction requests</div></div>
+    </div>
+    <div style={{ marginTop: 14, background: "#EEF7EE", border: "1px solid #C8E6C9", padding: 10, borderRadius: 8, fontSize: 12 }}>
+      <strong>Farm:</strong> {farmName} · <strong>ID:</strong> {farmId} · <strong>Supervisor(s):</strong> {sups.length ? sups.map(s=> `${s.username} (${s.user_id.slice(0,6)})`).join(", ") : "—"} · <strong>Owner SMS:</strong> {farmSettings?.raw?.ownerPhone ?? farmSettings?.settings?.ownerPhone ?? "—"}
+      <div style={{ marginTop: 6 }}><button onClick={()=> fetch(`/api/debug/e2e`).then(r=>r.json()).then(d=> alert(JSON.stringify(d, null, 2))).catch(e=> alert(String(e)))} style={{ fontSize: 11, padding: "4px 8px", background: "white", border: "1px solid #2D6A4F", borderRadius: 6 }}>Check backend farms</button> <button onClick={()=> { const kg = prompt("Test kg (e.g. 5.5)"); if(!kg) return; fetch(`/api/farms/${farmId}/sync/push-test`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ kg }) }).then(r=> r.json()).then(d=> alert("SMS test: "+JSON.stringify(d))).catch(e=> alert(String(e))); }} style={{ fontSize: 11, padding: "4px 8px", background: "#2D6A4F", color: "white", border: 0, borderRadius: 6, marginLeft: 8 }}>🔔 Test SMS fire to owner</button></div>
+    </div>
+    <h4>Pay Weeks</h4>
+    <table><thead><tr><th>Week</th><th>Status</th><th>Locked At</th></tr></thead><tbody>
+      {(payrollWeeks as Array<{ week_start: string; week_end: string; status: string; locked_at: string | null }>).map(w => (
+        <tr key={w.week_start}><td>{w.week_start} → {w.week_end}</td><td><span className={`badge ${w.status === "locked" ? "locked" : "open"}`}>{w.status}</span></td><td>{w.locked_at ? new Date(w.locked_at).toLocaleString() : "-"}</td></tr>
+      ))}
+      {payrollWeeks.length === 0 && <tr><td colSpan={3} style={{ textAlign: "center", color: "#888" }}>No weeks yet — will appear after Saturday FINAL</td></tr>}
+    </tbody></table>
+    <p style={{ fontSize: 12, color: "#666" }}>Data: farm_id on all tables, append-only events, server authoritative lock. Kg does not reflect leaf quality — ranking only (see Reports).</p>
   </div>;
 }

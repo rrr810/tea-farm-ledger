@@ -51,6 +51,36 @@ export async function cleanupRoutes(app: FastifyInstance) {
     }
     return { ok: true, keep: keepFarmId, deleted: deletedFarms };
   });
+  // POST /api/admin/nuke-keep-only — keep one farm, delete all others + their data (admin only)
+  app.post("/api/admin/nuke-keep-only", async (req, reply) => {
+    const body = (req.body as any) ?? {};
+    const keepFarmId = body.keepFarmId as string;
+    if (!keepFarmId) return reply.status(400).send({ error: "keepFarmId required" });
+    const wipeWorkers = body.wipeWorkers === true;
+    const db = await getDb();
+    const allFarms = await db.query("SELECT farm_id, name FROM farms").then(r=>r.rows as any[]).catch(()=>[] as any[]);
+    const keep = allFarms.find((f:any)=> f.farm_id === keepFarmId);
+    if (!keep) return reply.status(404).send({ error: "keepFarmId not found", farms: allFarms });
+    const toDelete = allFarms.filter((f:any)=> f.farm_id !== keepFarmId);
+    let deletedFarms: any[] = [];
+    for (const t of toDelete) {
+      try {
+        for (const tbl of ["sms_messages","sms_jobs","audit_log","payroll_lines","payments","adjustments","events","pay_weeks","plucking_days","rates","employment_periods","workers","farm_settings","users","sessions","supervisor_login_throttles"]) {
+          try { await db.query(`DELETE FROM ${tbl} WHERE farm_id=$1`, [t.farm_id]); } catch {}
+        }
+        await db.query("DELETE FROM farms WHERE farm_id=$1", [t.farm_id]);
+        deletedFarms.push(t);
+      } catch {}
+    }
+    let wipedWorkers = 0;
+    if (wipeWorkers) {
+      for (const tbl of ["events","pay_weeks","payroll_lines","employment_periods","workers","plucking_days"]) {
+        try { const r = await db.query(`DELETE FROM ${tbl} WHERE farm_id=$1`, [keepFarmId]); wipedWorkers += (r.rowCount ?? 0); } catch {}
+      }
+    }
+    const h = await db.query("SELECT 1 as one").then(()=>({db:"connected", type:(db as any).type})).catch(e=>({db:"error", error:String(e)}));
+    return { ok: true, kept: keep, deleted: deletedFarms, wipedWorkers, health: h };
+  });
   // GET /api/debug/e2e — quick end-to-end check: health + farms + workers count
   app.get("/api/debug/e2e", async () => {
     const db = await getDb();

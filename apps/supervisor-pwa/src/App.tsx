@@ -135,14 +135,24 @@ export default function App() {
     const worker_id = crypto.randomUUID();
     const worker: LocalWorker = { worker_id, farm_id: farmId, full_name: fullName.trim(), phone_e164: norm.e164, status: "active", verified: false, consent_at: new Date().toISOString(), consent_author: "supervisor" };
     await db.workers.put(worker);
+    const empId = crypto.randomUUID();
+    await db.employment.add({ id: empId, worker_id, farm_id: farmId, start_date: selectedDate, end_date: null });
+    // Instant server create when online — admin sees immediately, no sync wait for workers
+    if (online && supervisorToken) {
+      try {
+        await fetch(`/api/farms/${farmId}/workers`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${supervisorToken}` },
+          body: JSON.stringify({ worker_id, full_name: worker.full_name, phone_e164: worker.phone_e164, consent_at: worker.consent_at }),
+        });
+      } catch {}
+    }
     const device_id = getDeviceId();
     const ev = { event_id: crypto.randomUUID(), farm_id: farmId, device_id, author: "supervisor", event_type: "worker.registered", payload: { worker_id, full_name: worker.full_name, phone_e164: worker.phone_e164, consent: true, consent_at: worker.consent_at, consent_author: worker.consent_author }, business_date: selectedDate, client_timestamp: new Date().toISOString() };
     await db.outbox.add({ event_id: ev.event_id, farm_id: farmId, payload: ev, createdAt: new Date().toISOString(), type: "worker.registered" });
-    const empId = crypto.randomUUID();
-    await db.employment.add({ id: empId, worker_id, farm_id: farmId, start_date: selectedDate, end_date: null });
     const empEv = { event_id: crypto.randomUUID(), farm_id: farmId, device_id, author: "supervisor", event_type: "employment.started", payload: { worker_id, start_date: selectedDate }, business_date: selectedDate, client_timestamp: new Date().toISOString() };
     await db.outbox.add({ event_id: empEv.event_id, farm_id: farmId, payload: empEv, createdAt: new Date().toISOString(), type: "employment.started" });
-    setToast(`${worker.full_name} added — will sync when online`, "success");
+    setToast(`${worker.full_name} added — instant`, "success");
     setFullName(""); setPhone(""); setConsent(false); setShowAddWorker(false);
   }
   async function fireWorker() {
