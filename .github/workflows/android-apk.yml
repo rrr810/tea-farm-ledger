@@ -38,12 +38,23 @@ jobs:
 
       - name: build debug APK (single-codebase hybrid)
         run: |
+          set -o pipefail
           cd android
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+          echo "=== GRADLE TAIL ==="
+          tail -n 200 /tmp/gradle.log
+          echo "=== FIND APK ==="
+          find . -name "*.apk" -type f 2>&1 | head -n 20
+          ls -lh app/build/outputs/apk/debug/ 2>&1 | head -n 20
+
+      - name: upload gradle log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: gradle-log, path: /tmp/gradle.log, if-no-files-found: warn }
 
       - name: copy to releases/<AppName>-<versionName>-debug.apk
+        if: success()
         run: |
           APP_NAME="TeaLedger"
           VERSION_NAME=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
@@ -56,6 +67,7 @@ jobs:
           ls -lh releases/
 
       - name: verify APK (aapt, apksigner, sha256sum, file size)
+        if: success()
         run: |
           APK=releases/TeaLedger-${{ env.VERSION_NAME }}-debug.apk
           echo "Verifying $APK"
@@ -72,6 +84,7 @@ jobs:
           wc -c $APK
 
       - name: commit verified APK + .sha256 to releases/ [skip ci]
+        if: success()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
