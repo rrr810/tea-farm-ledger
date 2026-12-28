@@ -67,11 +67,50 @@ export default function App() {
     window.addEventListener("offline", onF);
     const doneKey = `done:${selectedDate}:${farmId}`;
     setDayDone(!!localStorage.getItem(doneKey));
+    // Farm-isolation janitor: on mount / farm switch, purge workers/daily from other farms automatically
+    // so supervisor never needs to hit Reset local data manually.
+    (async () => {
+      const cur = localStorage.getItem("farm_id") ?? farmId;
+      if (cur) {
+        try {
+          const allWorkers = await db.workers.toArray();
+          const foreign = allWorkers.filter(w => w.farm_id !== cur);
+          if (foreign.length) await db.workers.bulkDelete(foreign.map(w => w.worker_id));
+          const allDaily = await db.daily.toArray();
+          const foreignDaily = allDaily.filter(d => (d as any).farm_id && (d as any).farm_id !== cur);
+          if (foreignDaily.length) await db.daily.bulkDelete(foreignDaily.map(d => d.id));
+          // Also drop daily entries with no farm_id (pre-v3 leak)
+          const noFarmDaily = allDaily.filter(d => !(d as any).farm_id);
+          if (noFarmDaily.length) await db.daily.bulkDelete(noFarmDaily.map(d => d.id));
+        } catch {}
+      }
+    })();
     const id = setInterval(async () => {
-      setPending(await db.outbox.count());
+      const curFarm = localStorage.getItem("farm_id") ?? farmId;
+      // outbox pending count is per-farm so badge doesn't show Emdin's pending on kilima
+      try {
+        if (curFarm) {
+          const out = await db.outbox.where("farm_id").equals(curFarm).toArray();
+          setPending(out.length);
+        } else {
+          setPending(await db.outbox.count());
+        }
+      } catch { setPending(await db.outbox.count()); }
       setLastSynced(localStorage.getItem("last_synced"));
-      setWorkers(await db.workers.toArray());
-      setDaily(await db.daily.where("date").equals(selectedDate).toArray());
+      try {
+        if (curFarm) {
+          setWorkers(await db.workers.where("farm_id").equals(curFarm).toArray());
+          const byDate = await db.daily.where("date").equals(selectedDate).toArray();
+          // daily now has farm_id — filter strictly, old entries without farm_id already purged
+          setDaily(byDate.filter(d => !d.farm_id || d.farm_id === curFarm));
+        } else {
+          setWorkers(await db.workers.toArray());
+          setDaily(await db.daily.where("date").equals(selectedDate).toArray());
+        }
+      } catch {
+        setWorkers(await db.workers.toArray());
+        setDaily(await db.daily.where("date").equals(selectedDate).toArray());
+      }
       setDayDone(!!localStorage.getItem(`done:${selectedDate}:${localStorage.getItem("farm_id")}`));
     }, 900);
     return () => { window.removeEventListener("online", onO); window.removeEventListener("offline", onF); clearInterval(id); };
@@ -90,6 +129,14 @@ export default function App() {
 
   async function saveFarmId(v: string) {
     setFarmId(v); localStorage.setItem("farm_id", v);
+    if (v) {
+      // Auto-purge any workers/daily cached from previous farm so kilima never shows kim
+      try {
+        const all = await db.workers.toArray();
+        const foreign = all.filter(w => w.farm_id !== v);
+        if (foreign.length) await db.workers.bulkDelete(foreign.map(w => w.worker_id));
+      } catch {}
+    }
     if (v && online) {
       try {
         const res = await fetch(`/api/farms/${v}/workers`);
@@ -113,17 +160,31 @@ export default function App() {
       localStorage.setItem("farm_id", data.farm_id);
       const resolvedName = data.farm_name ?? farmsList.find(f=>f.farm_id===data.farm_id)?.name ?? data.farm_id.slice(0,8);
       localStorage.setItem("farm_name", resolvedName);
-      try { await db.workers.clear(); await db.daily.clear(); } catch {}
+      // Full farm-isolation switch — supervisor never needs to clear manually again
+      try {
+        await db.workers.clear();
+        await db.daily.clear();
+        await db.employment.clear();
+        // Keep only this farm's outbox queue; drop pending from previous farm's phone
+        const pending = await db.outbox.toArray();
+        const foreignOut = pending.filter(o => o.farm_id !== data.farm_id);
+        if (foreignOut.length) await db.outbox.bulkDelete(foreignOut.map(o => o.event_id));
+      } catch {}
       setSupervisorToken(data.token);
       setSupervisorUser(data.username);
       setFarmId(data.farm_id);
       setFarmName(resolvedName);
       fetch("/api/farms").then(r=>r.json()).then(d=> setFarmsList(d.farms ?? [])).catch(()=>{});
-      saveFarmId(data.farm_id);
+      await saveFarmId(data.farm_id);
       setToast(`Karibu ${data.username}! — ${resolvedName}`, "success");
     } catch (e:any) { setToast(`Login failed: ${e.message}`, "error"); }
   }
-  function logoutSupervisor(){ localStorage.removeItem("supervisor_token"); localStorage.removeItem("supervisor_user"); setSupervisorToken(""); setToast("Logged out — ask Admin for PIN to log back in", "info"); }
+  function logoutSupervisor(){
+    localStorage.removeItem("supervisor_token");
+    localStorage.removeItem("supervisor_user");
+    setSupervisorToken("");
+    setToast("Logged out — ask Admin for PIN to log back in", "info");
+  }
 
 
   async function registerWorker() {
@@ -199,13 +260,13 @@ export default function App() {
     if (kg > 60) { setToast(`Heads up: ${kg}kg unusually high (max 60)`, "info"); }
     const kgUnits = Math.round(kg * 10);
     const id = `${selectedDate}-${worker.worker_id}`;
-    const entry: DailyEntryLocal = { id, date: selectedDate, worker_id: worker.worker_id, worker_name: worker.full_name, kgUnits, present: true, isPluckingDay: !noPlucking };
+    const entry: DailyEntryLocal = { id, date: selectedDate, worker_id: worker.worker_id, worker_name: worker.full_name, farm_id: farmId, kgUnits, present: true, isPluckingDay: !noPlucking };
     await db.daily.put(entry);
   }
   async function setAbsent(worker: LocalWorker, absent: boolean) {
     if (absent) {
       const id = `${selectedDate}-${worker.worker_id}-absent`;
-      await db.daily.put({ id, date: selectedDate, worker_id: worker.worker_id, worker_name: worker.full_name, kgUnits: 0, present: false, isPluckingDay: !noPlucking });
+      await db.daily.put({ id, date: selectedDate, worker_id: worker.worker_id, worker_name: worker.full_name, farm_id: farmId, kgUnits: 0, present: false, isPluckingDay: !noPlucking });
     } else {
       const entries = daily.filter(d => d.worker_id === worker.worker_id);
       for (const e of entries) await db.daily.delete(e.id);
@@ -274,12 +335,14 @@ export default function App() {
 
   async function syncNow(manual = true) {
     if (syncing) return;
-    const all = await db.outbox.toArray();
+    const cur = localStorage.getItem("farm_id") ?? farmId;
+    const allRaw = await db.outbox.toArray();
+    // Farm-isolated sync — only send this farm's queue, never Emdin's pending on kilima's phone
+    const all = cur ? allRaw.filter(o => o.farm_id === cur) : allRaw;
     if (!all.length) { if (manual) setToast("All up to date — nothing to sync", "info"); return; }
     setSyncing(true);
     try {
       const events = all.map(o => o.payload);
-      const res = await fetch("/api/sync/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }) });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json() as { accepted: number; duplicates: number; flaggedAsCorrection: number; conflicts: number };
       for (const o of all) await db.outbox.delete(o.event_id);
