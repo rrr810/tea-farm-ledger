@@ -35,8 +35,15 @@ export async function getDb() {
                 let normalized = sql
                     .replace(/::jsonb/g, "")
                     .replace(/::text/g, "")
+                    .replace(/\(payload->>'kg_units'\)::int/g, "CAST(json_extract(payload,'$.kg_units') AS INTEGER)")
+                    .replace(/payload->>'kg_units'/g, "json_extract(payload,'$.kg_units')")
+                    .replace(/payload->>'worker_id'/g, "json_extract(payload,'$.worker_id')")
+                    .replace(/payload->>'present'/g, "json_extract(payload,'$.present')")
+                    .replace(/payload->'([^']+)'/g, "json_extract(payload,'$.$1')")
                     .replace(/->>/g, "->")
-                    .replace(/->/g, "->")
+                    .replace(/to_char\(business_date,\s*'YYYY-MM'\)/g, "substr(business_date,1,7)")
+                    .replace(/to_char\(week_start,\s*'YYYY-MM'\)/g, "substr(week_start,1,7)")
+                    .replace(/::int/g, "")
                     .replace(/\bNOW\(\)/gi, "datetime('now')")
                     .replace(/\bTRUE\b/gi, "1")
                     .replace(/\bFALSE\b/gi, "0");
@@ -145,8 +152,8 @@ export async function withTransaction(fn) {
             client.release();
         }
     }
-    // PGlite/Turso: use BEGIN/COMMIT/ROLLBACK via same client
-    if (db.type === "pglite" || db.type === "turso") {
+    // PGlite: use BEGIN/COMMIT/ROLLBACK via same client
+    if (db.type === "pglite") {
         try {
             await db.query("BEGIN");
             const res = await fn(db);
@@ -160,6 +167,10 @@ export async function withTransaction(fn) {
             catch { }
             throw e;
         }
+    }
+    // Turso/libSQL: HTTP client does not support explicit BEGIN/COMMIT via execute - use autocommit
+    if (db.type === "turso") {
+        return fn(db);
     }
     return fn(db);
 }

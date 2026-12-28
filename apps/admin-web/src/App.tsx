@@ -134,15 +134,6 @@ export default function App() {
     {msg && <div style={{ margin: "10px 16px", padding: "8px 12px", background: "#FFF3E0", border: "1px solid #FFCC80", borderRadius: 8, fontSize: 13 }}>{msg}</div>}
 
     {tab === "dashboard" && <DashboardTab farmId={currentFarm} farmName={farms.find(f => f.farm_id === currentFarm)?.name ?? "Farm"} workers={workers} payrollWeeks={payrollWeeks} conflicts={conflicts} corrections={corrections} />}
-      <h4>Pay Weeks</h4>
-      <table><thead><tr><th>Week</th><th>Status</th><th>Locked At</th></tr></thead><tbody>
-        {(payrollWeeks as Array<{ week_start: string; week_end: string; status: string; locked_at: string | null }>).map(w => (
-          <tr key={w.week_start}><td>{w.week_start} → {w.week_end}</td><td><span className={`badge ${w.status === "locked" ? "locked" : "open"}`}>{w.status}</span></td><td>{w.locked_at ? new Date(w.locked_at).toLocaleString() : "-"}</td></tr>
-        ))}
-        {payrollWeeks.length === 0 && <tr><td colSpan={3} style={{ textAlign: "center", color: "#888" }}>No weeks yet</td></tr>}
-      </tbody></table>
-      <p style={{ fontSize: 12, color: "#666" }}>Data: farm_id on all tables, append-only events, server authoritative lock. Kg does not reflect leaf quality — ranking only (see Reports).</p>
-    </div>}
 
     {tab === "workers" && <div className="card">
       <h3>Workers — full employment history</h3>
@@ -156,7 +147,8 @@ export default function App() {
     </div>}
 
     {tab === "payroll" && <div className="card">
-      <h3>Payroll Sheets — with flags</h3>
+      <h3>Payroll Sheets — with flags + Weekly Register for printing</h3>
+      <p style={{ fontSize:12, color:"#2D6A4F", background:"#F1F8E1", padding:"8px 12px", borderRadius:8, border:"1px solid #C5E1A5" }}>Grandpa used to write daily kgs on paper — now this auto-builds weekly register (Mon–Sat) with each picker's daily kg, weekly total & pay. Print landscape for cyber — large. No manual tally.</p>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <label>Week start (Mon): <input type="date" value={weekStart} onChange={e => setWeekStart(e.target.value)} /></label>
         <button className="primary" onClick={loadPayroll}>Load Sheet</button>
@@ -171,6 +163,16 @@ export default function App() {
           ))}
         </tbody><tfoot><tr><td colSpan={3}><strong>Totals</strong></td><td><strong>{payrollSheet.sheet.totals.totalKg.toFixed(1)}</strong></td><td><strong>KES {payrollSheet.sheet.totals.totalAmountKes}</strong></td><td></td></tr></tfoot></table>
       </div> : <p style={{ color: "#888" }}>Pick a Monday and load. Grand total is sum of rounded worker amounts. Anomaly flags computed from trailing 4 weeks.</p>}
+      <div style={{ marginTop:14, padding:12, background:"#F9FFF6", border:"1px solid #C8E6C9", borderRadius:10 }}>
+        <div style={{ fontWeight:800, fontSize:13, color:"#1B4332" }}>📄 Weekly Leaf Register — for cyber printing (large landscape)</div>
+        <div style={{ fontSize:12, color:"#555", marginTop:4 }}>Shows daily kg per picker (Mon–Sat): 34.3, A=absent, NP=no-plucking, —=not employed. Plus weekly total & pay. Auto from same kg you entered.</div>
+        {payrollSheet && <div style={{ display:"flex", gap:8, marginTop:8, flexWrap:"wrap" }}>
+          <a href={`/api/farms/${currentFarm}/register/${weekStart}?format=html`} target="_blank" rel="noreferrer" style={{ background:"#1B4332", color:"white", padding:"8px 14px", borderRadius:8, fontSize:12, fontWeight:700, textDecoration:"none" }}>Open Weekly Register (Print / PDF)</a>
+          <a href={`/api/farms/${currentFarm}/register/${weekStart}?format=csv`} download style={{ background:"white", border:"1px solid #2D6A4F", color:"#1B4332", padding:"8px 14px", borderRadius:8, fontSize:12, fontWeight:700, textDecoration:"none" }}>Download Register CSV</a>
+          <a href={`/api/farms/${currentFarm}/payroll/${weekStart}?format=html`} target="_blank" rel="noreferrer" style={{ background:"#E8F5E9", border:"1px solid #A5D6A7", color:"#1B4332", padding:"8px 14px", borderRadius:8, fontSize:12, textDecoration:"none" }}>Payroll Printable</a>
+        </div>}
+        {!payrollSheet && <div style={{ fontSize:11, color:"#888", marginTop:6 }}>Pick Monday and Load Sheet to enable register links.</div>}
+      </div>
       <h4 style={{ marginTop: 16 }}>Next-week Adjustment (post-lock correction)</h4>
       <p style={{ fontSize: 12, color: "#666" }}>Locked week corrections never edit history; Admin creates adjustment applied to next week. Owner notified by SMS.</p>
       <AdjustmentForm farmId={currentFarm} onDone={() => toast("Adjustment created → next week")} />
@@ -206,7 +208,11 @@ export default function App() {
     </div>}
 
     {tab === "reports" && <div className="card">
-      <h3>Reports — monthly, rolling 3-month, quarterly ranking</h3>
+      <h3>Reports — monthly, quarterly ranking + December bonus</h3>
+      <div style={{ background:"linear-gradient(135deg,#0F2D1E,#2D6A4F)", color:"white", padding:14, borderRadius:12, marginBottom:12 }}>
+        <div style={{ fontWeight:900, fontSize:14 }}>🏆 Best Picker Analytics — motivates December bonus</div>
+        <div style={{ fontSize:12, opacity:0.92, marginTop:4, lineHeight:1.5 }}>Accurate: total kg, avg kg/day, attendance. Not just bonus — shows best month tea performed, trends. Grandpa's paper stored daily+weekly kgs; now auto-made weekly/monthly PDFs for cyber printing (large, no fail).</div>
+      </div>
       <h4>Monthly kg & payroll</h4>
       <table><thead><tr><th>Month</th><th>Total kg</th><th>Payroll KES</th><th>Workers</th></tr></thead><tbody>
         {(monthly as Array<{ month: string; total_kg: number; payroll_kes: number; active_workers: number }>).map(m => (
@@ -219,7 +225,17 @@ export default function App() {
         {(hardest as Array<{ name: string; total_kg: number; avg_kg_per_day: number; attendance_rate: number | null; days_attended: number; attendance_denom: number }>).map((h, i) => (
           <tr key={h.name}><td>#{i + 1}</td><td>{h.name}</td><td>{h.total_kg}</td><td>{h.avg_kg_per_day}</td><td>{h.attendance_rate !== null ? `${(h.attendance_rate * 100).toFixed(1)}% (${h.days_attended}/${h.attendance_denom})` : "-"}</td></tr>
         ))}
-        {hardest.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "#888" }}>No data for quarter</td></tr>}
+        {hardest.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "#888" }}>No data for quarter — add kgs via PWA then Sync</td></tr>}
+      </tbody></table>
+      <div style={{ marginTop:10, background:"#FFF8E1", border:"1px solid #FFE082", padding:10, borderRadius:8, fontSize:12 }}>
+        <b>December bonus idea:</b> Top picker by total kg + attendance ≥80% gets bonus. Formula: bonus = totalKg × rate × 5% (example). Adjust per farm. See “bonus” column in payroll CSV for flags.
+      </div>
+      <h4 style={{ marginTop:14 }}>Best months (auto from your data)</h4>
+      <table><thead><tr><th>Month</th><th>Total kg</th><th>Avg picker kg/day</th><th>Note</th></tr></thead><tbody>
+        {(monthly as Array<{ month:string; total_kg:number; payroll_kes:number; active_workers:number }>).slice().sort((a,b)=> b.total_kg - a.total_kg).slice(0,3).map(m=> (
+          <tr key={m.month}><td>{m.month}</td><td>{m.total_kg.toFixed(1)}</td><td>{m.active_workers ? (m.total_kg / Math.max(1,m.active_workers*6)).toFixed(1) : "-"}</td><td style={{ fontSize:11, color:"#2D6A4F" }}>{m.total_kg>0 ? "Best performing" : ""}</td></tr>
+        ))}
+        {(monthly as any[]).length===0 && <tr><td colSpan={4} style={{ textAlign:"center", color:"#888" }}>No months yet</td></tr>}
       </tbody></table>
     </div>}
 
@@ -414,14 +430,21 @@ function DashboardTab({ farmId, farmName, workers, payrollWeeks, conflicts, corr
     api.supervisors(farmId).then((r:any)=> setSups(r.supervisors ?? [])).catch(()=> setSups([]));
     fetch(`/api/farms/${farmId}/settings`).then(r=> r.json()).then(d=> setFarmSettings(d)).catch(()=>{});
   }, [farmId]);
+  const nukeMessage = `${farmName} (${farmId}) will stay. All other farms (the duplicate Tea Farm/jumoo junk) will be deleted. If checked wipe, Emdin workers reset to 0 to start afresh (history cleared).`;
   return <div className="card">
-    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+    <div style={{ background:"linear-gradient(135deg,#0F2D1E,#2D6A4F)", color:"white", padding:14, borderRadius:12, marginBottom:12 }}>
+      <div style={{ fontWeight:900, fontSize:15 }}>🏡 {farmName} — {farmId} — Supervisor: {sups.map(s=>s.username).join(", ") || "—"} {farmSettings?.raw?.ownerPhone ? `· Owner SMS ${farmSettings.raw.ownerPhone}` : farmSettings?.settings?.ownerPhone ? `· Owner SMS ${farmSettings.settings.ownerPhone}` : ""}</div>
+      <div style={{ fontSize:12, opacity:0.92, marginTop:4 }}>PWA header shows: {farmName} · {farmId.slice(0,6)} · Online — supervisor stays logged in. Dashboard below shows same farm + supervisor + owner.</div>
+    </div>
+    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12, alignItems:"center" }}>
       <div>
-        <h3 style={{ margin: 0 }}>Dashboard — {farmName}</h3>
-        <div style={{ fontSize: 12, color: "#2D6A4F", marginTop: 4 }}>{farmName} · {farmId.slice(0,8)} · Supervisor: {sups.map(s=> s.username).join(", ") || "—"} {farmSettings?.raw?.ownerName ? `· Owner: ${farmSettings.raw.ownerName}` : ""}</div>
-        <div style={{ fontSize: 11, color: "#6B7D6B" }}>{sups.length ? `${sups.length} supervisor(s) active — ID(s): ${sups.map(s=>s.username).join(", ")}` : "No supervisor yet — create in Settings"}</div>
+        <h3 style={{ margin: 0 }}>Dashboard — {farmName} <span style={{ fontWeight:400, fontSize:12, color:"#2D6A4F" }}>({farmId.slice(0,8)})</span></h3>
+        <div style={{ fontSize: 12, color: "#2D6A4F", marginTop: 4 }}>{farmName} · {farmId} · Supervisor: {sups.map(s=> s.username).join(", ") || "—"} {farmSettings?.raw?.ownerName ? `· Owner: ${farmSettings.raw.ownerName}` : ""} · Owner phone: {farmSettings?.raw?.ownerPhone ?? farmSettings?.settings?.ownerPhone ?? "—"}</div>
+        <div style={{ fontSize: 11, color: "#6B7D6B" }}>{sups.length ? `${sups.length} supervisor(s) active — ID(s): ${sups.map(s=>s.username).join(", ")}` : "No supervisor yet — create in Settings (needs ID+Pass)"} · Rate 10 KES/kg default</div>
       </div>
-      <button onClick={()=> { fetch(`/api/admin/nuke-keep-only`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ keepFarmId: farmId, wipeWorkers: true }) }).then(r=> r.json()).then(d=> alert(`Kept ${d.kept?.name} — deleted ${d.deleted?.length} other farms, wiped ${d.wipedWorkers} worker rows. Refresh.`)).catch(e=> alert(String(e))); }} style={{ background: "#FFF3F3", color: "#C62828", border: "1px solid #EF9A9A", padding: "8px 12px", borderRadius: 8, fontSize: 12, height: 36 }}>⚠️ Keep Emdin only + wipe workers</button>
+      <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+        <button onClick={()=> { if(!confirm(nukeMessage)) return; fetch(`/api/admin/nuke-keep-only`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ keepFarmId: farmId, wipeWorkers: true }) }).then(r=> r.json()).then(d=> alert(`Kept ${d.kept?.name} — deleted ${d.deleted?.length} other farms, wiped ${d.wipedWorkers} worker rows. Refresh farm dropdown now.`)).catch(e=> alert(String(e))); }} style={{ background: "#FFF3F3", color: "#C62828", border: "1px solid #EF9A9A", padding: "8px 12px", borderRadius: 8, fontSize: 11, fontWeight:700 }}>⚠️ Keep Emdin only + wipe workers (afresh 0)</button>
+      </div>
     </div>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
       <div style={{ background: "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{workers.length}</div><div style={{ fontSize: 12, color: "#555" }}>Workers (Emdin only)</div></div>
@@ -429,9 +452,28 @@ function DashboardTab({ farmId, farmName, workers, payrollWeeks, conflicts, corr
       <div style={{ background: conflicts.length ? "#FDEDEC" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{conflicts.length}</div><div style={{ fontSize: 12, color: "#555" }}>Unresolved conflicts</div></div>
       <div style={{ background: corrections.length ? "#FFF3E0" : "#F1F8F1", padding: 12, borderRadius: 8, minWidth: 140 }}><div style={{ fontSize: 22, fontWeight: 800 }}>{corrections.length}</div><div style={{ fontSize: 12, color: "#555" }}>Correction requests</div></div>
     </div>
-    <div style={{ marginTop: 14, background: "#EEF7EE", border: "1px solid #C8E6C9", padding: 10, borderRadius: 8, fontSize: 12 }}>
-      <strong>Farm:</strong> {farmName} · <strong>ID:</strong> {farmId} · <strong>Supervisor(s):</strong> {sups.length ? sups.map(s=> `${s.username} (${s.user_id.slice(0,6)})`).join(", ") : "—"} · <strong>Owner SMS:</strong> {farmSettings?.raw?.ownerPhone ?? farmSettings?.settings?.ownerPhone ?? "—"}
-      <div style={{ marginTop: 6 }}><button onClick={()=> fetch(`/api/debug/e2e`).then(r=>r.json()).then(d=> alert(JSON.stringify(d, null, 2))).catch(e=> alert(String(e)))} style={{ fontSize: 11, padding: "4px 8px", background: "white", border: "1px solid #2D6A4F", borderRadius: 6 }}>Check backend farms</button> <button onClick={()=> { const kg = prompt("Test kg (e.g. 5.5)"); if(!kg) return; fetch(`/api/farms/${farmId}/sync/push-test`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ kg }) }).then(r=> r.json()).then(d=> alert("SMS test: "+JSON.stringify(d))).catch(e=> alert(String(e))); }} style={{ fontSize: 11, padding: "4px 8px", background: "#2D6A4F", color: "white", border: 0, borderRadius: 6, marginLeft: 8 }}>🔔 Test SMS fire to owner</button></div>
+    <div style={{ marginTop: 12, background:"#FFF9C4", border:"1px solid #FFE082", padding:10, borderRadius:8, fontSize:12 }}>
+      <b>Offline guarantee:</b> Supervisor logs kg offline → taps <b>Done for the day</b> (queues full day, not half). When near internet, <b>Sync now</b> or auto 1.2s after Done sends exactly once (dedup by event_id, last-write-wins per worker/day). No doubling if re-save same day — server keeps last value. Data safe even if phone off/on.</div>
+    <div style={{ marginTop: 10, background: "#EEF7EE", border: "1px solid #C8E6C9", padding: 10, borderRadius: 8, fontSize: 12 }}>
+      <strong>Farm:</strong> {farmName} · <strong>ID:</strong> {farmId} · <strong>Supervisor(s):</strong> {sups.length ? sups.map(s=> `${s.username} (${s.user_id.slice(0,6)})`).join(", ") : "—"} · <strong>Owner SMS:</strong> {farmSettings?.raw?.ownerPhone ?? farmSettings?.settings?.ownerPhone ?? "—"} · <strong>Rate:</strong> 10 KES/kg (change in Settings)
+      <div style={{ marginTop: 6 }}><button onClick={()=> fetch(`/api/debug/e2e`).then(r=>r.json()).then(d=> alert(JSON.stringify(d, null, 2))).catch(e=> alert(String(e)))} style={{ fontSize: 11, padding: "4px 8px", background: "white", border: "1px solid #2D6A4F", borderRadius: 6 }}>Check backend farms</button> <button onClick={async()=> {
+        const phone = prompt("Test SMS to (default 0740793959):", "0740793959");
+        if(phone===null) return;
+        const to = phone.trim() || "0740793959";
+        const kg = prompt("kg for test (e.g. 56.7):", "56.7");
+        if(!kg) return;
+        const btn = "Sending...";
+        // Use live daily test endpoint if exists, else fallback to sync/pushTest
+        try {
+          // First ensure we have a worker to generate message: try live test
+          const r = await fetch(`/api/farms/${farmId}/live-sms-test`, { method: "POST", headers: { "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("admin_token")}` }, body: JSON.stringify({ to, kg, workerName:"Kim" }) });
+          if(r.ok){ const d=await r.json(); alert(`Live SMS queued: ${JSON.stringify(d, null,2)}\nOwner: ${to} (MOBILESASA), Worker: Dear Kim your tea ...`); return; }
+          throw new Error("no live endpoint");
+        } catch(e:any){
+          alert("Live SMS endpoint not ready — try via PWA sync: Add kg for Kim → Done → Sync. Check /api/sms-log. Error: "+String(e?.message ?? e));
+        }
+      }} style={{ fontSize: 11, padding: "6px 10px", background: "#2D6A4F", color: "white", border: 0, borderRadius: 6, marginLeft: 8, fontWeight:700 }}>🔔 Fire Test SMS to 0740793959 (Dear Kim...)</button>
+      <button onClick={()=> { const w = prompt("Week Monday for printable (YYYY-MM-DD):", new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Nairobi"})); if(!w) return; window.open(`/api/farms/${farmId}/register/${w}?format=html`,"_blank"); }} style={{ fontSize:11, padding:"6px 10px", background:"white", border:"1px solid #2D6A4F", borderRadius:6, marginLeft:8 }}>📄 Weekly Register PDF</button></div>
     </div>
     <h4>Pay Weeks</h4>
     <table><thead><tr><th>Week</th><th>Status</th><th>Locked At</th></tr></thead><tbody>

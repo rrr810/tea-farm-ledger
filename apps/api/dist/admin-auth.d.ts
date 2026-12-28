@@ -11,4 +11,5 @@ export type AdminFarmSession = {
  * session bound to the requested farm and always fail closed.
  */
 export declare function requireAdminForFarm(req: FastifyRequest, reply: FastifyReply, farmId: string): Promise<AdminFarmSession | null>;
+export declare function requireAdminAnyFarm(req: FastifyRequest, reply: FastifyReply): Promise<AdminFarmSession | null>;
 //# sourceMappingURL=admin-auth.d.ts.map

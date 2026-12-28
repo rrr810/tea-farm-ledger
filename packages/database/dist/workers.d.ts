@@ -14,9 +14,10 @@ export declare function createWorker(opts: {
     fullName: string;
     phone: string;
     consentAuthor: string;
+    workerId?: string;
     dbClient?: Awaited<ReturnType<typeof getDb>>;
 }): Promise<{
-    worker_id: `${string}-${string}-${string}-${string}-${string}`;
+    worker_id: string;
     phone_e164: string;
 }>;
 export declare function listWorkers(farmId: string, dbClient?: Awaited<ReturnType<typeof getDb>>): Promise<WorkerRow[]>;

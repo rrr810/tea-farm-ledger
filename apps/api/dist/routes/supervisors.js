@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb, withTransaction } from "@tea-ledger/database";
-import { requireAdminForFarm } from "../admin-auth.js";
+import { requireAdminAnyFarm } from "../admin-auth.js";
 import { hashSupervisorPassword, normalizeSupervisorUsername, validateSupervisorPassword, } from "../supervisor-auth.js";
 async function auditSupervisorManagement(opts) {
     const db = opts.dbClient ?? (await getDb());
@@ -11,7 +11,7 @@ async function auditSupervisorManagement(opts) {
 export async function supervisorsRoutes(app) {
     app.get("/api/admin/farms/:farmId/supervisors", async (req, reply) => {
         const { farmId } = req.params;
-        const admin = await requireAdminForFarm(req, reply, farmId);
+        const admin = await requireAdminAnyFarm(req, reply);
         if (!admin)
             return;
         const db = await getDb();
@@ -23,7 +23,7 @@ export async function supervisorsRoutes(app) {
     });
     app.post("/api/admin/farms/:farmId/supervisors", async (req, reply) => {
         const { farmId } = req.params;
-        const admin = await requireAdminForFarm(req, reply, farmId);
+        const admin = await requireAdminAnyFarm(req, reply);
         if (!admin)
             return;
         const body = (req.body ?? {});
@@ -71,7 +71,7 @@ export async function supervisorsRoutes(app) {
     });
     app.post("/api/admin/farms/:farmId/supervisors/:userId/reset-password", async (req, reply) => {
         const { farmId, userId } = req.params;
-        const admin = await requireAdminForFarm(req, reply, farmId);
+        const admin = await requireAdminAnyFarm(req, reply);
         if (!admin)
             return;
         const body = (req.body ?? {});

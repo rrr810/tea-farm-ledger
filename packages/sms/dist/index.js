@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./mock.js";
 export * from "./at.js";
 export * from "./scheduler.js";
+export * from "./mobilesasa.js";
 import { mockAdapter } from "./mock.js";
 import { createATAdapter } from "./at.js";
 export function getSmsAdapter() {

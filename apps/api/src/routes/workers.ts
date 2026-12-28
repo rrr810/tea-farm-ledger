@@ -29,18 +29,25 @@ export async function workersRoutes(app: FastifyInstance) {
     const supervisor = await requireSupervisorForFarm(req, reply, farmId);
     if (!supervisor) return;
     const body = req.body as {
+      worker_id?: string;
+      workerId?: string;
       full_name?: string;
       phone?: string;
+      phone_e164?: string;
       consent?: boolean;
+      consent_at?: string;
       consent_author?: string;
       national_id_number?: string;
       identity_consent?: boolean;
       identity_consent_author?: string;
       id_photo?: { contentType?: string; content_type?: string; base64?: string };
     };
+    // Support PWA instant payload: phone_e164 + consent_at, plus optional worker_id for idempotency
+    const phoneVal = body.phone ?? body.phone_e164;
+    const consentVal = body.consent ?? !!body.consent_at;
     if (!body.full_name) return reply.status(400).send({ error: "full_name required" });
-    if (!body.phone) return reply.status(400).send({ error: "phone required" });
-    if (!body.consent) return reply.status(400).send({ error: "consent required — supervisor checkbox + timestamp/author needed per Decision 18" });
+    if (!phoneVal) return reply.status(400).send({ error: "phone required" });
+    if (!consentVal) return reply.status(400).send({ error: "consent required — supervisor checkbox + timestamp/author needed per Decision 18" });
 
     // If identity fields present, validate consent
     const wantsIdentity = Boolean(body.national_id_number);
@@ -55,8 +62,9 @@ export async function workersRoutes(app: FastifyInstance) {
         const res = await createWorker({
           farmId,
           fullName: body.full_name!.trim(),
-          phone: body.phone!,
+          phone: phoneVal!,
           consentAuthor: body.consent_author ?? supervisor.username,
+          workerId: body.worker_id ?? body.workerId,
           dbClient: tx as any,
         });
         // Start employment period inclusive from today (Africa/Nairobi)

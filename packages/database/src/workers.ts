@@ -12,18 +12,29 @@ export type WorkerRow = {
   consent_author: string | null;
 };
 
-export async function createWorker(opts: { farmId: string; fullName: string; phone: string; consentAuthor: string; dbClient?: Awaited<ReturnType<typeof getDb>> }) {
+export async function createWorker(opts: { farmId: string; fullName: string; phone: string; consentAuthor: string; workerId?: string; dbClient?: Awaited<ReturnType<typeof getDb>> }) {
   const db = opts.dbClient ?? (await getDb());
   const norm = normalizeKePhone(opts.phone);
   if (!norm.ok) throw new Error(`invalid phone: ${norm.reason}`);
   const e164 = norm.e164;
+  // If workerId provided, idempotent: return existing if same id already present
+  if (opts.workerId) {
+    const same = await db.query("SELECT worker_id FROM workers WHERE worker_id=$1", [opts.workerId]);
+    if ((same.rows as unknown[]).length > 0) {
+      return { worker_id: opts.workerId, phone_e164: e164 };
+    }
+  }
   // Check active holder for this phone (Decision 17)
   const existing = await db.query("SELECT worker_id, status FROM workers WHERE farm_id=$1 AND phone_e164=$2 AND status='active'", [opts.farmId, e164]);
   if ((existing.rows as unknown[]).length > 0) {
     const holder = (existing.rows as Array<{ worker_id: string }>)[0];
+    // If this is a retry for same worker_id that already holds phone, allow (idempotent after projection)
+    if (opts.workerId && holder.worker_id === opts.workerId) {
+      return { worker_id: opts.workerId, phone_e164: e164 };
+    }
     throw new Error(`phone ${e164} belongs to active worker ${holder.worker_id} — end that worker first`);
   }
-  const workerId = crypto.randomUUID();
+  const workerId = opts.workerId ?? crypto.randomUUID();
   await db.query(
     "INSERT INTO workers (worker_id, farm_id, full_name, phone_e164, status, verified, consent_at, consent_author) VALUES ($1,$2,$3,$4,'active',false,NOW(),$5)",
     [workerId, opts.farmId, opts.fullName, e164, opts.consentAuthor]

@@ -46,21 +46,29 @@ export async function getPayrollData(opts: {
     });
   }
 
-  // Plucks: all pluck.logged in week (exclude correction_flagged late events)
+  // Plucks: all pluck.logged in week (exclude correction_flagged late events). Dedupe per worker+date: last write wins by seq to avoid doubling if supervisor re-saved same day.
   const pluckRes = await db.query(
-    `SELECT payload->>'worker_id' as worker_id, business_date, payload->>'kg_units' as kg_units, payload->>'present' as present, correction_flag
-     FROM events WHERE farm_id=$1 AND business_date >= $2 AND business_date <= $3 AND event_type='pluck.logged'`,
+    `SELECT payload->>'worker_id' as worker_id, business_date, payload->>'kg_units' as kg_units, payload->>'present' as present, correction_flag, conflict_flag, seq
+     FROM events WHERE farm_id=$1 AND business_date >= $2 AND business_date <= $3 AND event_type='pluck.logged' ORDER BY seq ASC`,
     [farmId, weekStart, weekEnd],
   );
-  const plucksByWorker = new Map<string, PluckEntry[]>();
-  for (const r of pluckRes.rows as Array<{ worker_id: string; business_date: string; kg_units: string | null; present: string | null; correction_flag: unknown }>) {
+  const dedup = new Map<string, { worker_id: string; business_date: string; kg_units: string | null; present: string | null; correction_flag: unknown; conflict_flag: unknown; seq: number }>();
+  for (const r of pluckRes.rows as Array<{ worker_id: string; business_date: string; kg_units: string | null; present: string | null; correction_flag: unknown; conflict_flag: unknown; seq: number }>) {
     if (r.correction_flag === 1 || (r.correction_flag as unknown) === true || (r.correction_flag as unknown) === "t" || (r.correction_flag as unknown) === "true") continue;
     const wid = r.worker_id;
     if (!wid) continue;
     const bdate = typeof r.business_date === "string" ? r.business_date.slice(0, 10) : new Date(r.business_date).toISOString().slice(0, 10);
-    const present = r.present !== "false"; // default true if missing
-    const kgUnits = r.kg_units !== null ? Number(r.kg_units) : null;
-    const entry: PluckEntry = { workerId: wid, businessDate: bdate, kgUnits: Number.isNaN(kgUnits as number) ? null : kgUnits, present };
+    const key = `${wid}|${bdate}`;
+    dedup.set(key, r as any);
+  }
+  const plucksByWorker = new Map<string, PluckEntry[]>();
+  for (const r of dedup.values()) {
+    const wid = (r as any).worker_id;
+    const bdate = typeof (r as any).business_date === "string" ? (r as any).business_date.slice(0, 10) : new Date((r as any).business_date).toISOString().slice(0, 10);
+    const present = (r as any).present !== "false";
+    const kgUnits = (r as any).kg_units !== null ? Number((r as any).kg_units) : null;
+    const conflictFlag = (r as any).conflict_flag === 1 || (r as any).conflict_flag === true || (r as any).conflict_flag === "t" || (r as any).conflict_flag === "true";
+    const entry: PluckEntry = { workerId: wid, businessDate: bdate, kgUnits: Number.isNaN(kgUnits as number) ? null : kgUnits, present, conflictFlag };
     if (!plucksByWorker.has(wid)) plucksByWorker.set(wid, []);
     plucksByWorker.get(wid)!.push(entry);
   }

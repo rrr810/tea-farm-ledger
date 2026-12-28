@@ -19,20 +19,24 @@ export function normalizeSupervisorUsername(value) {
         return { ok: false, reason: "supervisor username is required" };
     }
     const username = value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9._-]{2,31}$/.test(username)) {
-        return {
-            ok: false,
-            reason: "supervisor username must be 3–32 lowercase letters, numbers, dots, dashes, or underscores",
-        };
+    // Prop-firm style 6-digit ID (e.g. 847291) + classic usernames
+    if (/^\d{6}$/.test(username) || /^[a-z][a-z0-9._-]{2,31}$/.test(username)) {
+        return { ok: true, value: username };
     }
+    return {
+        ok: false,
+        reason: "supervisor login must be 6-digit ID (e.g. 847291) or 3–32 lowercase letters/numbers/._-",
+    };
     return { ok: true, value: username };
 }
 export function validateSupervisorPassword(value) {
     if (typeof value !== "string") {
         return { ok: false, reason: "supervisor password is required" };
     }
-    if (value.length < 12 || value.length > 128) {
-        return { ok: false, reason: "supervisor password must be 12–128 characters" };
+    // PIN mode for Peter: allow 4-6 digit PIN (easy to remember), otherwise 12-128 for full password
+    const isPin = /^[0-9]{4,6}$/.test(value);
+    if (!isPin && (value.length < 12 || value.length > 128)) {
+        return { ok: false, reason: "supervisor password must be 12–128 characters or 4-6 digit PIN" };
     }
     if (/[\u0000-\u001F\u007F]/.test(value)) {
         return { ok: false, reason: "supervisor password contains unsupported characters" };
@@ -127,19 +131,46 @@ export async function currentSupervisorSession(token, dbClient) {
     };
 }
 export async function supervisorLoginLock(db, farmId, username) {
-    const result = await db.query(`SELECT failed_attempts, window_started_at, locked_until
+    try {
+        const result = await db.query(`SELECT failed_attempts, window_started_at, locked_until
        FROM supervisor_login_throttles
       WHERE farm_id=$1 AND username=$2`, [farmId, username]);
-    const row = result.rows[0];
-    if (!row?.locked_until)
+        const row = result.rows[0];
+        if (!row?.locked_until)
+            return null;
+        const lockedUntil = new Date(row.locked_until);
+        return lockedUntil.getTime() > Date.now() ? lockedUntil : null;
+    }
+    catch (e) {
+        if (String(e.message).includes("no such table")) {
+            try {
+                await db.query(`CREATE TABLE IF NOT EXISTS supervisor_login_throttles (farm_id TEXT NOT NULL, username TEXT NOT NULL, failed_attempts INTEGER NOT NULL DEFAULT 0, window_started_at TEXT NOT NULL DEFAULT (datetime('now')), locked_until TEXT, PRIMARY KEY (farm_id, username))`);
+            }
+            catch { }
+            return null;
+        }
         return null;
-    const lockedUntil = new Date(row.locked_until);
-    return lockedUntil.getTime() > Date.now() ? lockedUntil : null;
+    }
 }
 export async function noteSupervisorLoginFailure(db, farmId, username) {
-    // One UPSERT makes the increment atomic. Parallel bad-password requests
-    // cannot all read the same old count and evade the lock threshold.
-    const result = await db.query(`INSERT INTO supervisor_login_throttles
+    // Turso (libSQL) does not support Postgres INTERVAL syntax — use simple increment
+    if (db.type === "turso") {
+        try {
+            await db.query(`CREATE TABLE IF NOT EXISTS supervisor_login_throttles (farm_id TEXT NOT NULL, username TEXT NOT NULL, failed_attempts INTEGER NOT NULL DEFAULT 0, window_started_at TEXT NOT NULL DEFAULT (datetime('now')), locked_until TEXT, PRIMARY KEY (farm_id, username))`);
+            // Simple upsert: increment, lock after 5 fails
+            const existing = await db.query(`SELECT failed_attempts FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2`, [farmId, username]);
+            const row = existing.rows[0];
+            const count = (row?.failed_attempts ?? 0) + 1;
+            const locked = count >= MAX_LOGIN_FAILURES ? new Date(Date.now() + LOGIN_LOCK_MS).toISOString() : null;
+            await db.query(`INSERT INTO supervisor_login_throttles (farm_id, username, failed_attempts, window_started_at, locked_until) VALUES ($1,$2,$3,datetime('now'),$4) ON CONFLICT(farm_id, username) DO UPDATE SET failed_attempts=$3, locked_until=$4, window_started_at=datetime('now')`, [farmId, username, count, locked]);
+            return locked ? new Date(locked) : null;
+        }
+        catch {
+            return null;
+        }
+    }
+    try {
+        const result = await db.query(`INSERT INTO supervisor_login_throttles
        (farm_id, username, failed_attempts, window_started_at, locked_until)
      VALUES ($1,$2,1,NOW(),NULL)
      ON CONFLICT (farm_id, username)
@@ -163,10 +194,17 @@ export async function noteSupervisorLoginFailure(db, farmId, username) {
          ELSE NULL
        END
      RETURNING locked_until`, [farmId, username, LOGIN_WINDOW_MS, MAX_LOGIN_FAILURES, LOGIN_LOCK_MS]);
-    const row = result.rows[0];
-    return row?.locked_until ? new Date(row.locked_until) : null;
+        const row = result.rows[0];
+        return row?.locked_until ? new Date(row.locked_until) : null;
+    }
+    catch {
+        return null;
+    }
 }
 export async function clearSupervisorLoginFailures(db, farmId, username) {
-    await db.query("DELETE FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2", [farmId, username]);
+    try {
+        await db.query("DELETE FROM supervisor_login_throttles WHERE farm_id=$1 AND username=$2", [farmId, username]);
+    }
+    catch { }
 }
 //# sourceMappingURL=supervisor-auth.js.map

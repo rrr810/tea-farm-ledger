@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { getDb } from "@tea-ledger/database";
 import { getPayrollData, createAdjustment, savePayrollLines } from "@tea-ledger/database";
-import { computePayrollSheet, payrollToCsv, payrollToPrintableHtml } from "@tea-ledger/core";
+import { computePayrollSheet, payrollToCsv, payrollToPrintableHtml, computeWeeklyKgRegister, weeklyKgRegisterToCsv, weeklyKgRegisterToPrintableHtml } from "@tea-ledger/core";
 import { getWeekStartMonday, getWeekEndSaturday } from "@tea-ledger/core";
 
 export async function payrollRoutes(app: FastifyInstance) {
@@ -191,6 +191,41 @@ export async function payrollRoutes(app: FastifyInstance) {
       [eventId, farmId, null, author, "rate.set", JSON.stringify({ effective_from: effectiveFrom, rate_cents_per_kg: Number(rateCentsPerKg) }), businessDate],
     );
     return { ok: true, effective_from: effectiveFrom, rate_cents_per_kg: Number(rateCentsPerKg) };
+  });
+
+  // GET /api/farms/:farmId/register/:weekStart - Weekly Kg Register (paper ledger) with daily breakdown, printable HTML/CSV
+  app.get("/api/farms/:farmId/register/:weekStart", async (req, reply) => {
+    const { farmId, weekStart } = req.params as { farmId: string; weekStart: string };
+    const qs = req.query as { format?: string };
+    const format = qs.format ?? "json";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return reply.status(400).send({ error: "weekStart must be YYYY-MM-DD (Monday)" });
+    const weekEnd = getWeekEndSaturday(weekStart);
+    const db = await getDb();
+    const data = await getPayrollData({ farmId, weekStart, weekEnd, dbClient: db as never });
+    const register = computeWeeklyKgRegister({
+      farmId,
+      weekStart,
+      weekEnd,
+      status: data.status,
+      lockedAt: data.lockedAt,
+      workers: data.workers,
+      plucksByWorker: data.plucksByWorker,
+      pluckingDays: data.pluckingDays,
+    });
+    if (format === "csv") {
+      const csv = weeklyKgRegisterToCsv(register);
+      reply.header("Content-Type", "text/csv; charset=utf-8");
+      reply.header("Content-Disposition", `attachment; filename="register-${farmId}-${weekStart}.csv"`);
+      return reply.send(csv);
+    }
+    if (format === "html") {
+      const farmRes = await db.query("SELECT name FROM farms WHERE farm_id=$1", [farmId]);
+      const farmName = (farmRes.rows as Array<{ name: string }>)[0]?.name ?? farmId.slice(0,8);
+      const html = weeklyKgRegisterToPrintableHtml(register, farmName);
+      reply.header("Content-Type", "text/html; charset=utf-8");
+      return reply.send(html);
+    }
+    return { register, farm_id: farmId, week_start: weekStart, week_end: weekEnd };
   });
 
   app.get("/api/farms/:farmId/rates", async (req) => {

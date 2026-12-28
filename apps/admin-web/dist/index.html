@@ -5,25 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Tea Farm Ledger — Admin</title>
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:#F6F8F6;color:#111}
-  header{background:#1B4332;color:white;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
-  header h1{margin:0;font-size:18px}
-  nav{display:flex;gap:8px;flex-wrap:wrap}
-  nav button{padding:8px 12px;border-radius:8px;border:1px solid #2D6A4F;background:white;color:#1B4332;font-weight:600;cursor:pointer}
-  nav button.active{background:#1B4332;color:white}
-  .card{background:white;border:1px solid #E0E8E0;border-radius:12px;padding:16px;margin:16px}
-  .badge{padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700}
-  .locked{background:#E8F5E9;color:#2E7D32;border:1px solid #A5D6A7}
-  .open{background:#FFF3E0;color:#EF6C00;border:1px solid #FFCC80}
-  table{width:100%;border-collapse:collapse}
-  th{background:#F0F4F0;padding:8px;text-align:left;font-size:12px;color:#444}
-  td{padding:8px;border-bottom:1px solid #EEE;font-size:13px}
-  input,select,textarea{padding:8px 10px;border:1px solid #CCC;border-radius:8px;font-size:14px}
-  button.primary{background:#1B4332;color:white;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer}
-  button.secondary{background:white;color:#1B4332;border:1px solid #1B4332;padding:8px 12px;border-radius:8px;cursor:pointer}
-  .flag{font-size:11px;color:#C62828;background:#FDEDEC;padding:2px 6px;border-radius:8px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:#F4F7F4;color:#1A2A1A; -webkit-font-smoothing:antialiased}
+  /* Modern tea backdrop with subtle leaf glow */
+  body::before{content:"";position:fixed;inset:0;background:
+    radial-gradient(900px 500px at 10% -10%, rgba(46,125,61,0.08), transparent 60%),
+    radial-gradient(700px 600px at 90% 10%, rgba(164,195,120,0.10), transparent 60%),
+    linear-gradient(180deg, #F7FAF7 0%, #EEF3EE 100%);pointer-events:none;z-index:-1}
+  header{background:linear-gradient(135deg, #0F2D1E 0%, #1B4332 55%, #2D6A4F 100%);color:white;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:20;box-shadow:0 6px 20px rgba(15,45,30,0.22);backdrop-filter: blur(8px)}
+  header h1{margin:0;font-size:17px;letter-spacing:-0.2px;font-weight:800;display:flex;align-items:center;gap:8px}
+  header h1::before{content:"🍃";font-size:18px;background:rgba(255,255,255,0.14);width:30px;height:30px;display:grid;place-items:center;border-radius:8px}
+  nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;background:rgba(255,255,255,0.72);border-bottom:1px solid #E3E9E3;backdrop-filter:blur(10px);position:sticky;top:58px;z-index:10}
+  nav button{padding:9px 14px;border-radius:999px;border:1px solid #D5DDD5;background:white;color:#1B4332;font-weight:700;font-size:13px;cursor:pointer;transition:all .18s;box-shadow:0 1px 3px rgba(0,0,0,0.04)}
+  nav button:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(27,67,50,0.12)}
+  nav button.active{background:#1B4332;color:white;border-color:#1B4332;box-shadow:0 4px 14px rgba(27,67,50,0.22)}
+  .card{background:rgba(255,255,255,0.92);border:1px solid #E6ECE6;border-radius:18px;padding:18px;margin:16px;box-shadow:0 8px 24px rgba(15,45,30,0.06), 0 1px 3px rgba(0,0,0,0.04);backdrop-filter: blur(8px)}
+  .badge{padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:0.2px}
+  .locked{background:#E6F4EA;color:#1B5E20;border:1px solid #A5D6A7}
+  .open{background:#FFF7E6;color:#8D6E00;border:1px solid #FFE0A3}
+  table{width:100%;border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:12px;border:1px solid #EDEFEA}
+  th{background:#F3F6F3;padding:10px 12px;text-align:left;font-size:11px;color:#5A6B5A;text-transform:uppercase;letter-spacing:0.4px;font-weight:800}
+  td{padding:10px 12px;border-bottom:1px solid #F0F2EE;font-size:13px}
+  tr:last-child td{border-bottom:0}
+  tr:hover td{background:#FAFCFA}
+  input,select,textarea{padding:11px 13px;border:1.5px solid #DDE3DD;border-radius:12px;font-size:14px;background:white;transition:border .15s, box-shadow .15s}
+  input:focus,select:focus,textarea:focus{outline:0;border-color:#8FBF8F;box-shadow:0 0 0 4px rgba(45,106,79,0.12)}
+  button.primary{background:linear-gradient(180deg, #2D6A4F 0%, #1B4332 100%);color:white;border:0;padding:11px 16px;border-radius:12px;font-weight:800;cursor:pointer;box-shadow:0 4px 14px rgba(27,67,50,0.18);transition:transform .12s}
+  button.primary:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(27,67,50,0.24)}
+  button.primary:active{transform:translateY(0)}
+  button.primary:disabled{opacity:.6;cursor:not-allowed;transform:none}
+  button.secondary{background:white;color:#1B4332;border:1.5px solid #C8D5C8;padding:9px 13px;border-radius:12px;cursor:pointer;font-weight:700}
+  .flag{font-size:11px;color:#C62828;background:#FDEDEC;padding:3px 7px;border-radius:999px;border:1px solid #F5C6C6;font-weight:700}
+  /* Farm card prop-firm vibe */
+  .farm-hero{display:flex;gap:12px;align-items:center;padding:14px 16px;background:linear-gradient(135deg, #FFF 0%, #F1F8F1 100%);border:1px solid #DDE8DD;border-radius:16px;margin-bottom:12px}
+  .farm-hero .leaf{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#1B4332,#2D6A4F);display:grid;place-items:center;color:white;font-size:20px;box-shadow:0 4px 12px rgba(27,67,50,0.18)}
 </style>
-  <script type="module" crossorigin src="/admin/assets/index-Cvhohp0n.js"></script>
+  <script type="module" crossorigin src="/admin/assets/index-CHpI-Nzv.js"></script>
 </head>
 <body>
 <div id="root"></div>
@@ -33,7 +50,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
   if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'});
 }
-// Also clear old bypass token if present (will be recreated on Turso)
 try { if (localStorage.getItem('admin_token')?.startsWith('bypass-') || localStorage.getItem('admin_token')?.startsWith('local-bypass')) localStorage.removeItem('admin_token'); } catch {}
 </script>
 </body>

@@ -157,30 +157,35 @@ export async function adminRoutes(app) {
         const qs = req.query;
         const months = qs.months ? Math.min(Number(qs.months), 24) : 6;
         const db = await getDb();
-        // Aggregate pluck events by month (business_date truncated to YYYY-MM)
-        const res = await db.query(`SELECT
-         to_char(business_date, 'YYYY-MM') as month,
-         COUNT(DISTINCT payload->>'worker_id') as active_workers,
-         SUM((payload->>'kg_units')::int) as total_kg_units,
+        try {
+            // Aggregate pluck events by month (business_date truncated to YYYY-MM)
+            const res = await db.query(`SELECT
+         substr(business_date,1,7) as month,
+         COUNT(DISTINCT json_extract(payload,'$.worker_id')) as active_workers,
+         SUM(CAST(json_extract(payload,'$.kg_units') as INTEGER)) as total_kg_units,
          COUNT(*) as entries
        FROM events
-       WHERE farm_id=$1 AND event_type='pluck.logged' AND (payload->>'present') != 'false'
+       WHERE farm_id=$1 AND event_type='pluck.logged' AND json_extract(payload,'$.present') != 'false'
        GROUP BY month ORDER BY month ASC`, [farmId]);
-        const rows = res.rows;
-        // Also payroll totals per month from payroll_lines (group by week_start month)
-        const payRes = await db.query(`SELECT to_char(week_start, 'YYYY-MM') as month, SUM(amount_cents) as total_cents, COUNT(*) as lines
+            const rows = res.rows;
+            // Also payroll totals per month from payroll_lines (group by week_start month)
+            const payRes = await db.query(`SELECT substr(week_start,1,7) as month, SUM(amount_cents) as total_cents, COUNT(*) as lines
        FROM payroll_lines WHERE farm_id=$1 GROUP BY month ORDER BY month ASC`, [farmId]);
-        const payRows = payRes.rows;
-        const payMap = new Map(payRows.map((r) => [r.month, r]));
-        const combined = rows.map((r) => ({
-            month: r.month,
-            total_kg: r.total_kg_units ? Number(r.total_kg_units) / 10 : 0,
-            active_workers: Number(r.active_workers),
-            entries: Number(r.entries),
-            payroll_kes: payMap.get(r.month) ? Math.round(Number(payMap.get(r.month).total_cents ?? 0) / 100) : 0,
-        }));
-        // Fill empty months for rolling view: last `months` months including current
-        return { monthly: combined.slice(-months), payroll_monthly: payRows };
+            const payRows = payRes.rows;
+            const payMap = new Map(payRows.map((r) => [r.month, r]));
+            const combined = rows.map((r) => ({
+                month: r.month,
+                total_kg: r.total_kg_units ? Number(r.total_kg_units) / 10 : 0,
+                active_workers: Number(r.active_workers),
+                entries: Number(r.entries),
+                payroll_kes: payMap.get(r.month) ? Math.round(Number(payMap.get(r.month).total_cents ?? 0) / 100) : 0,
+            }));
+            // Fill empty months for rolling view: last `months` months including current
+            return { monthly: combined.slice(-months), payroll_monthly: payRows };
+        }
+        catch (e) {
+            return { monthly: [], payroll_monthly: [] };
+        }
     });
     // GET /api/farms/:farmId/reports/active-idle?yearMonth=2026-11
     app.get("/api/farms/:farmId/reports/active-idle", async (req) => {
@@ -249,70 +254,75 @@ export async function adminRoutes(app) {
         quarterEndDate.setDate(0);
         const quarterEnd = quarterEndDate.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
         const db = await getDb();
-        // Per-worker aggregates in quarter
-        const res = await db.query(`SELECT
-         payload->>'worker_id' as wid,
+        try {
+            // Per-worker aggregates in quarter
+            const res = await db.query(`SELECT
+         json_extract(payload,'$.worker_id') as wid,
          COUNT(DISTINCT business_date) as days_attended,
-         SUM((payload->>'kg_units')::int) as kg_units,
+         SUM(CAST(json_extract(payload,'$.kg_units') as INTEGER)) as kg_units,
          COUNT(*) as entries
        FROM events
-       WHERE farm_id=$1 AND event_type='pluck.logged' AND (payload->>'present') != 'false'
+       WHERE farm_id=$1 AND event_type='pluck.logged' AND json_extract(payload,'$.present') != 'false'
          AND business_date >= $2 AND business_date <= $3
        GROUP BY wid`, [farmId, quarterStart, quarterEnd]);
-        const rows = res.rows;
-        // Also need attendance denominator: plucking days during active employment
-        const workersRes = await db.query("SELECT worker_id, full_name FROM workers WHERE farm_id=$1", [farmId]);
-        const nameMap = new Map(workersRes.rows.map((r) => [r.worker_id, r.full_name]));
-        const ranked = [];
-        for (const r of rows) {
-            const wid = r.wid;
-            const totalKgUnits = Number(r.kg_units ?? 0);
-            const daysAttended = Number(r.days_attended);
-            const totalKg = totalKgUnits / 10;
-            const avg = daysAttended > 0 ? totalKg / daysAttended : 0;
-            // Attendance denominator: count plucking days in quarter where worker was employed
-            const epRes = await db.query("SELECT start_date, end_date FROM employment_periods WHERE worker_id=$1", [wid]);
-            const periods = epRes.rows;
-            // Count plucking_days in quarter where employed
-            const pdRes = await db.query("SELECT date, is_plucking_day FROM plucking_days WHERE farm_id=$1 AND date >= $2 AND date <= $3", [farmId, quarterStart, quarterEnd]);
-            let denom = 0;
-            for (const pd of pdRes.rows) {
-                if (!pd.is_plucking_day)
-                    continue;
-                const d = typeof pd.date === "string" ? pd.date.slice(0, 10) : new Date(pd.date).toISOString().slice(0, 10);
-                // Check employed on that date
-                let employed = false;
-                for (const p of periods) {
-                    const ps = typeof p.start_date === "string" ? p.start_date.slice(0, 10) : new Date(p.start_date).toISOString().slice(0, 10);
-                    const pe = p.end_date ? (typeof p.end_date === "string" ? p.end_date.slice(0, 10) : new Date(p.end_date).toISOString().slice(0, 10)) : "9999-12-31";
-                    if (d >= ps && d <= pe)
-                        employed = true;
+            const rows = res.rows;
+            // Also need attendance denominator: plucking days during active employment
+            const workersRes = await db.query("SELECT worker_id, full_name FROM workers WHERE farm_id=$1", [farmId]);
+            const nameMap = new Map(workersRes.rows.map((r) => [r.worker_id, r.full_name]));
+            const ranked = [];
+            for (const r of rows) {
+                const wid = r.wid;
+                const totalKgUnits = Number(r.kg_units ?? 0);
+                const daysAttended = Number(r.days_attended);
+                const totalKg = totalKgUnits / 10;
+                const avg = daysAttended > 0 ? totalKg / daysAttended : 0;
+                // Attendance denominator: count plucking days in quarter where worker was employed
+                const epRes = await db.query("SELECT start_date, end_date FROM employment_periods WHERE worker_id=$1", [wid]);
+                const periods = epRes.rows;
+                // Count plucking_days in quarter where employed
+                const pdRes = await db.query("SELECT date, is_plucking_day FROM plucking_days WHERE farm_id=$1 AND date >= $2 AND date <= $3", [farmId, quarterStart, quarterEnd]);
+                let denom = 0;
+                for (const pd of pdRes.rows) {
+                    if (!pd.is_plucking_day)
+                        continue;
+                    const d = typeof pd.date === "string" ? pd.date.slice(0, 10) : new Date(pd.date).toISOString().slice(0, 10);
+                    // Check employed on that date
+                    let employed = false;
+                    for (const p of periods) {
+                        const ps = typeof p.start_date === "string" ? p.start_date.slice(0, 10) : new Date(p.start_date).toISOString().slice(0, 10);
+                        const pe = p.end_date ? (typeof p.end_date === "string" ? p.end_date.slice(0, 10) : new Date(p.end_date).toISOString().slice(0, 10)) : "9999-12-31";
+                        if (d >= ps && d <= pe)
+                            employed = true;
+                    }
+                    if (employed)
+                        denom++;
                 }
-                if (employed)
-                    denom++;
+                // Fallback: if no plucking_days entries, assume Mon-Sat all plucking (approx)
+                if (denom === 0 && daysAttended > 0)
+                    denom = daysAttended; // avoid 0
+                const attendanceRate = denom > 0 ? daysAttended / denom : null;
+                ranked.push({
+                    worker_id: wid,
+                    name: nameMap.get(wid) ?? wid.slice(0, 6),
+                    total_kg: totalKg,
+                    avg_kg_per_day: Math.round(avg * 10) / 10,
+                    days_attended: daysAttended,
+                    attendance_rate: attendanceRate,
+                    attendance_denom: denom,
+                });
             }
-            // Fallback: if no plucking_days entries, assume Mon-Sat all plucking (approx)
-            if (denom === 0 && daysAttended > 0)
-                denom = daysAttended; // avoid 0
-            const attendanceRate = denom > 0 ? daysAttended / denom : null;
-            ranked.push({
-                worker_id: wid,
-                name: nameMap.get(wid) ?? wid.slice(0, 6),
-                total_kg: totalKg,
-                avg_kg_per_day: Math.round(avg * 10) / 10,
-                days_attended: daysAttended,
-                attendance_rate: attendanceRate,
-                attendance_denom: denom,
-            });
+            ranked.sort((a, b) => b.total_kg - a.total_kg);
+            return {
+                quarter: `${year}-Q${q}`,
+                quarter_start: quarterStart,
+                quarter_end: quarterEnd,
+                note: "kg does not reflect leaf quality — ranking only",
+                ranking: ranked,
+            };
         }
-        ranked.sort((a, b) => b.total_kg - a.total_kg);
-        return {
-            quarter: `${year}-Q${q}`,
-            quarter_start: quarterStart,
-            quarter_end: quarterEnd,
-            note: "kg does not reflect leaf quality — ranking only",
-            ranking: ranked,
-        };
+        catch (e) {
+            return { quarter: `${year}-Q${q}`, ranking: [], error: String(e) };
+        }
     });
     // CSV import: canonical template
     // GET /api/farms/:farmId/csv-template

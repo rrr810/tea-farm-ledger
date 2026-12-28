@@ -39,6 +39,7 @@ export const api = {
   activeIdle: (fid: string, month: string) => req(`/api/farms/${fid}/reports/active-idle?month=${month}`),
   hardest: (fid: string, quarter: string) => req(`/api/farms/${fid}/reports/hardest-working?quarter=${quarter}`),
   auditLog: (fid: string) => req(`/api/farms/${fid}/audit-log`),
+  register: (fid: string, weekStart: string) => req(`/api/farms/${fid}/register/${weekStart}`),
   csvPreview: (fid: string, csv: string) => req(`/api/farms/${fid}/csv-import/preview`, { method: "POST", body: JSON.stringify({ csv }) }),
   csvCommit: (fid: string, csv: string) => req(`/api/farms/${fid}/csv-import/commit`, { method: "POST", body: JSON.stringify({ csv }) }),
   supervisors: (fid: string) => req(`/api/admin/farms/${fid}/supervisors`),
